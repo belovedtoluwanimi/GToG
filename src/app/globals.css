@@ -5,6 +5,21 @@
   --foreground: #171717;
 }
 
+*,
+*::before,
+*::after,
+html,
+body,
+button,
+input,
+select,
+textarea,
+a,
+label,
+[role="button"] {
+  cursor: none !important;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
