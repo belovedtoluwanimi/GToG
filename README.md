@@ -1,36 +1,66 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Grove Ticket
 
-## Getting Started
+Event discovery, ticketing, payments and QR check-in, from the Grove Connect family.
 
-First, run the development server:
+- **Attendees** discover events, get free or paid tickets, and carry one QR code per ticket.
+- **Organizers** create events with ticket tiers, publish, watch sales live, export attendees, and scan guests in from any phone.
+- **Payments** go through Paystack. Each payment is split automatically: the organizer's share settles to their verified bank account (a Paystack subaccount), and Grove Ticket keeps a commission (`PLATFORM_FEE_PERCENT`, default 5%).
+
+## Stack
+
+Next.js 16 (App Router, Server Actions, Proxy) · React 19 · Tailwind CSS 4 · PostgreSQL via Drizzle ORM · Paystack · Google sign-in (OpenID Connect, optional) · Resend (optional) · Vitest · Playwright.
+
+**Setting up production? Follow [docs/SETUP.md](docs/SETUP.md).**
+
+## Getting started
 
 ```bash
+cp .env.example .env.local          # fill in DATABASE_URL at minimum
+docker run -d --name grove-pg -e POSTGRES_USER=grove -e POSTGRES_PASSWORD=grove -e POSTGRES_DB=grove -p 5432:5432 postgres:17-alpine
+npm install
+npm run db:migrate
+npm run db:seed                     # optional demo data (refuses to run in production)
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Demo accounts after seeding (password `grove-demo-1`): `organizer@grove.test`, `guest@grove.test`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Script | What it does |
+| --- | --- |
+| `npm run dev` / `build` / `start` | Next.js |
+| `npm run lint` / `typecheck` | ESLint / TypeScript |
+| `npm test` | Integration tests against Postgres (`TEST_DATABASE_URL`, default `postgres://grove:grove@localhost:5432/grove_test`) |
+| `npm run test:e2e` | Playwright browser flows against a running app (`E2E_BASE_URL`) |
+| `npm run db:generate` / `db:migrate` / `db:seed` | Drizzle migrations and dev seed |
 
-## Learn More
+### Payment end-to-end tests
 
-To learn more about Next.js, take a look at the following resources:
+`e2e/payments.spec.ts` drives a real browser through payout setup, checkout, Paystack's hosted page, webhooks and verification, using a local Paystack-compatible mock:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+MOCK_PAYSTACK_SECRET=sk_test_mock MOCK_WEBHOOK_URL=http://localhost:3100/api/webhooks/paystack node e2e/mock-paystack.mjs &
+npm run build
+PAYSTACK_SECRET_KEY=sk_test_mock PAYSTACK_BASE_URL=http://localhost:4010 APP_URL=http://localhost:3100 npx next start -p 3100 &
+E2E_MOCK_PAYSTACK=http://localhost:4010 E2E_BASE_URL=http://localhost:3100 npx playwright test payments
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deploying (Vercel)
 
-## Deploy on Vercel
+1. Provision Postgres (Supabase or Neon) and set `DATABASE_URL` (and `DATABASE_URL_UNPOOLED` for migrations if pooled).
+2. Set `APP_URL`, `PAYSTACK_SECRET_KEY`, `PLATFORM_FEE_PERCENT`, `ADMIN_EMAILS`, and optionally `RESEND_API_KEY` + `EMAIL_FROM`.
+3. In Paystack, set the webhook URL to `https://<your-domain>/api/webhooks/paystack`.
+4. Deploy. The `vercel-build` script runs migrations before `next build`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## How payments stay correct
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Prices and totals are computed on the server from the database; the client only sends ticket type IDs and quantities.
+- Inventory is reserved atomically (`UPDATE … WHERE allocated + n <= quantity`) when checkout starts and released if payment fails or the 20-minute hold expires. The last ticket can't be sold twice.
+- Tickets are issued only after the server verifies the transaction with Paystack (amount, currency and reference must match). Callback and webhook both verify; fulfilment runs under a row lock and is idempotent, so duplicate notifications never duplicate tickets.
+- A payment that arrives after its hold expired is fulfilled if stock remains, otherwise refunded automatically.
+- Webhooks are authenticated with Paystack's HMAC-SHA512 signature.
+
+## Brand
+
+The Grove Ticket identity lives in `public/brand/` (generated by `scripts/brand-assets.sh`) and `src/components/brand/Logo.tsx`. It shares Grove Connect's monoline rounded-square frame and "Grove" wordmark; Grove Ticket's frame carries ticket notches and holds a leaf torn along a perforation. Photography in `public/images/` is from Unsplash (see `public/images/CREDITS.md`).
