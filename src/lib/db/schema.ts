@@ -275,6 +275,72 @@ export const tickets = pgTable(
   ],
 );
 
+/**
+ * A ticket holder's live access to an online event, bound to one sign-in session (one device/browser).
+ * At most one open session per ticket; see lib/services/access.ts for the policy.
+ */
+export const eventAccessSessions = pgTable(
+  "event_access_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The sign-in session (its SHA-256 id) holding this access. Nulled when that session signs out or expires. */
+    authSessionId: text("auth_session_id").references(() => sessions.id, { onDelete: "set null" }),
+    /** Coarse label such as "Chrome on macOS" so holders and organizers can tell devices apart. Never the raw user agent or IP. */
+    device: text("device"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    lastActivityAt: ts("last_activity_at").notNull().defaultNow(),
+    /** The event's end: access never outlives the event. */
+    expiresAt: ts("expires_at").notNull(),
+    endedAt: ts("ended_at"),
+    /** replaced | revoked | ticket_void | expired | signed_out */
+    endReason: text("end_reason"),
+  },
+  (t) => [
+    uniqueIndex("event_access_sessions_open_key").on(t.ticketId).where(sql`${t.endedAt} is null`),
+    index("event_access_sessions_event_idx").on(t.eventId, t.createdAt),
+    index("event_access_sessions_auth_idx").on(t.authSessionId),
+  ],
+);
+
+export const accessLogType = pgEnum("access_log_type", [
+  "access_granted",
+  "access_denied",
+  "session_created",
+  "session_revoked",
+  "session_expired",
+  "multiple_session_detected",
+  "access_revoked",
+  "access_restored",
+]);
+
+/** Lightweight security log for online-event access. Holds no tokens, links, IPs or raw user agents. */
+export const accessLogs = pgTable(
+  "access_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    ticketId: uuid("ticket_id").references(() => tickets.id, { onDelete: "cascade" }),
+    /** Who acted: the attendee, or the organizer for revocations. */
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    type: accessLogType("type").notNull(),
+    /** Short machine-readable reason, e.g. "not_owner", "replaced", "by_organizer". */
+    detail: text("detail"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("access_logs_event_idx").on(t.eventId, t.createdAt), index("access_logs_ticket_idx").on(t.ticketId)],
+);
+
 export const payoutAccounts = pgTable("payout_accounts", {
   userId: uuid("user_id")
     .primaryKey()

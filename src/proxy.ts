@@ -15,7 +15,8 @@ export function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(pathname + search)}`;
-    return NextResponse.redirect(url);
+    // 303 for form posts (e.g. "Join event"), so the browser follows up with a GET instead of re-posting.
+    return NextResponse.redirect(url, request.method === "GET" || request.method === "HEAD" ? 307 : 303);
   }
   return NextResponse.next({ request: { headers } });
 }

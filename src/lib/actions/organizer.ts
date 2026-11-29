@@ -22,6 +22,7 @@ import { notifyJoinLinkChanged } from "../services/notifications";
 import { activateOrganizer } from "../services/users";
 import { previewAccountName, setupPayoutAccount } from "../services/payouts";
 import { checkInTicket, undoCheckIn, type CheckInResult } from "../services/tickets";
+import { endAccessSession, setTicketAccess } from "../services/access";
 import { rateLimit } from "../rate-limit";
 import { rethrowIfNavigation, toFormState } from "./handle";
 import type { FormState } from "./state";
@@ -182,6 +183,43 @@ export async function unpublishEventAction(fd: FormData) {
     await unpublishEvent(getDb(), userId, eventId);
     return "Event unpublished. It's hidden and sales are paused; existing tickets stay valid.";
   });
+}
+
+// Online event access. The services check that the organizer owns the event and the ticket belongs to it.
+
+const attendeesPath = (fd: FormData) => `/organizer/events/${String(fd.get("eventId") ?? "")}/attendees`;
+
+export async function endAccessSessionAction(fd: FormData) {
+  await eventCommand(
+    fd,
+    async (userId, eventId) =>
+      (await endAccessSession(getDb(), userId, eventId, String(fd.get("ticketId") ?? "")))
+        ? "Session ended. They can join again from their ticket."
+        : "That attendee has no active session.",
+    attendeesPath(fd),
+  );
+}
+
+export async function revokeTicketAccessAction(fd: FormData) {
+  await eventCommand(
+    fd,
+    async (userId, eventId) => {
+      await setTicketAccess(getDb(), userId, eventId, String(fd.get("ticketId") ?? ""), true);
+      return "Access revoked. The ticket is void and can't be used to join.";
+    },
+    attendeesPath(fd),
+  );
+}
+
+export async function restoreTicketAccessAction(fd: FormData) {
+  await eventCommand(
+    fd,
+    async (userId, eventId) => {
+      await setTicketAccess(getDb(), userId, eventId, String(fd.get("ticketId") ?? ""), false);
+      return "Access restored. The ticket is valid again.";
+    },
+    attendeesPath(fd),
+  );
 }
 
 export async function deleteEventAction(fd: FormData) {

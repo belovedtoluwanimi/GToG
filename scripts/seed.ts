@@ -99,7 +99,7 @@ async function main() {
     {
       title: "Product Analytics Masterclass",
       summary: "Live online session on metrics that actually guide product decisions.",
-      description: "A 2-hour live class with Q&A. The joining link appears on your ticket.",
+      description: "A 2-hour live class with Q&A. Join from your ticket when doors open, an hour before the start.",
       category: "Tech",
       format: "online" as const,
       onlineUrl: "https://meet.example.com/grove-analytics",

@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import { db, baseEventInput, makeOrganizer, makeUser, setupCleanDatabase } from "./helpers";
 import { addTicketType, createEvent, publishEvent, unpublishEvent, updateEvent } from "@/lib/services/events";
 import { createOrder } from "@/lib/services/orders";
-import { joinOnlineEvent, ONLINE_CHECKIN_OPENS_MS } from "@/lib/services/tickets";
 import { tickets } from "@/lib/db/schema";
 import { notifyJoinLinkChanged } from "@/lib/services/notifications";
 
@@ -45,43 +44,6 @@ describe("online events: publishing", () => {
     expect((await updateEvent(db, org.id, draft.id, onlineInput(LINK))).joinLinkChange).toBeNull();
     expect((await updateEvent(db, org.id, draft.id, onlineInput("https://zoom.us/j/1"))).joinLinkChange).toBe("changed");
     expect((await updateEvent(db, org.id, draft.id, baseEventInput())).joinLinkChange).toBeNull();
-  });
-});
-
-describe("online events: joining", () => {
-  it("sends the holder to the link and records attendance once the event is near", async () => {
-    const { event, buyer, ticket } = await onlineEventWithTicket();
-    const early = new Date(event.startsAt.getTime() - ONLINE_CHECKIN_OPENS_MS - 60_000);
-    expect(await joinOnlineEvent(db, buyer.id, ticket.id, early)).toEqual({ ok: true, url: LINK, checkedIn: false });
-
-    const atStart = new Date(event.startsAt.getTime() + 5 * 60_000);
-    expect(await joinOnlineEvent(db, buyer.id, ticket.id, atStart)).toEqual({ ok: true, url: LINK, checkedIn: true });
-    const [row] = await db.select().from(tickets).where(eq(tickets.id, ticket.id));
-    expect(row.checkedInAt?.getTime()).toBe(atStart.getTime());
-
-    // Rejoining still works and keeps the first join time.
-    const later = new Date(atStart.getTime() + 30 * 60_000);
-    expect(await joinOnlineEvent(db, buyer.id, ticket.id, later)).toEqual({ ok: true, url: LINK, checkedIn: false });
-    const [again] = await db.select().from(tickets).where(eq(tickets.id, ticket.id));
-    expect(again.checkedInAt?.getTime()).toBe(atStart.getTime());
-  });
-
-  it("only works for the ticket holder, before the event ends, on valid tickets", async () => {
-    const { event, buyer, ticket } = await onlineEventWithTicket();
-    const stranger = await makeUser("Stranger");
-    expect(await joinOnlineEvent(db, stranger.id, ticket.id)).toEqual({ ok: false, reason: "not_found" });
-    expect(await joinOnlineEvent(db, buyer.id, ticket.id, new Date(event.endsAt.getTime() + 1000))).toEqual({ ok: false, reason: "ended" });
-    await db.update(tickets).set({ status: "void" }).where(eq(tickets.id, ticket.id));
-    expect(await joinOnlineEvent(db, buyer.id, ticket.id)).toEqual({ ok: false, reason: "void" });
-  });
-
-  it("refuses in-person tickets and online events whose link was removed", async () => {
-    const { org, event, buyer, ticket } = await onlineEventWithTicket();
-    await unpublishEvent(db, org.id, event.id);
-    await updateEvent(db, org.id, event.id, onlineInput());
-    expect(await joinOnlineEvent(db, buyer.id, ticket.id)).toEqual({ ok: false, reason: "no_link" });
-    await updateEvent(db, org.id, event.id, baseEventInput());
-    expect(await joinOnlineEvent(db, buyer.id, ticket.id)).toEqual({ ok: false, reason: "not_online" });
   });
 });
 

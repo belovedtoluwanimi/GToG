@@ -26,7 +26,9 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       ? ERRORS[sp.error]
       : sp.reason === "expired"
       ? "Your session has ended. Sign in again to continue."
-      : next
+      : next.startsWith("/tickets/")
+        ? "Sign in with the account you used to get your ticket."
+        : next
         ? "Sign in to continue."
         : undefined;
   return (

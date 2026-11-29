@@ -1,16 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { ChevronLeft, ChevronRight, MapPin, Sun, Video, Wifi } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight, Laptop, MapPin, ShieldCheck, Sun, Video, Wifi } from "lucide-react";
 import { getDb } from "@/lib/db";
-import { requireUser } from "@/lib/auth/session";
+import { getAuthSessionId, requireUser } from "@/lib/auth/session";
 import { getUserTicket, ticketQrSvg } from "@/lib/services/tickets";
-import { formatDate, formatTimeRange, formatDateTime } from "@/lib/dates";
+import { accessOpensAt, getLobbyState, lobbyKey, type LobbyState } from "@/lib/services/access";
+import { logoutAction } from "@/lib/actions/auth";
+import { formatDate, formatTimeRange, formatDateTime, formatTime } from "@/lib/dates";
 import { formatTicketCode } from "@/lib/auth/tokens";
 import { LogoMark } from "@/components/brand/Logo";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { buttonClass } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { nowMs } from "@/lib/clock";
+import { Countdown, LobbyPulse } from "@/components/tickets/LobbyPulse";
 
 export const metadata: Metadata = { title: "Ticket", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -18,15 +21,18 @@ export const dynamic = "force-dynamic";
 export default async function TicketPage({ params }: PageProps<"/tickets/[id]">) {
   const { id } = await params;
   const user = await requireUser();
-  const data = await getUserTicket(getDb(), user.id, id);
-  if (!data) notFound();
+  const db = getDb();
+  const data = await getUserTicket(db, user.id, id);
+  if (!data) return <NotYourTicket email={user.email} />;
   const { ticket, event, typeName, typeDescription, organizerName, orderReference, siblings } = data;
 
   const online = event.format === "online";
-  const ended = event.endsAt.getTime() < nowMs();
+  const ended = event.endsAt.getTime() <= nowMs();
   // Online tickets stay usable after the first join (people drop out and rejoin), so "used" only applies at the door.
   const state = ticket.status === "void" ? "void" : ended ? "ended" : online ? "join" : ticket.checkedInAt ? "used" : "valid";
   const qr = state === "valid" ? await ticketQrSvg(ticket.code) : null;
+  const now = nowMs();
+  const lobby = state === "join" ? await getLobbyState(db, { userId: user.id, authSessionId: await getAuthSessionId(), ticketId: ticket.id, now: new Date(now) }) : null;
   const index = siblings.indexOf(ticket.id);
   const prev = index > 0 ? siblings[index - 1] : null;
   const next = index < siblings.length - 1 ? siblings[index + 1] : null;
@@ -67,11 +73,12 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
           <div className="perforation" />
 
           <div className="px-6 py-7">
-            {state === "join" ? (
-              <JoinPanel
+            {state === "join" && lobby ? (
+              <Lobby
                 ticketId={ticket.id}
-                hasLink={Boolean(event.onlineUrl)}
-                startsLabel={formatDateTime(event.startsAt, event.timezone)}
+                lobby={lobby}
+                event={event}
+                serverNow={now}
                 joinedLabel={ticket.checkedInAt ? formatDateTime(ticket.checkedInAt, event.timezone) : null}
               />
             ) : state === "valid" && qr ? (
@@ -102,7 +109,9 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
                   {state === "used"
                     ? `Admitted ${formatDateTime(ticket.checkedInAt!, event.timezone)}. This code can't be used again.`
                     : state === "void"
-                      ? "This ticket was cancelled and won't be accepted at the door."
+                      ? online
+                        ? "This ticket was cancelled, so it can't be used to join."
+                        : "This ticket was cancelled and won't be accepted at the door."
                       : "This ticket is no longer valid for entry."}
                 </p>
               </div>
@@ -156,7 +165,7 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
         {typeDescription ? <p className="mt-5 text-center text-sm text-ink-300">{typeDescription}</p> : null}
         <p className="mt-6 text-center text-xs leading-relaxed text-ink-400">
           {online
-            ? "This ticket is for you. Don't share your ticket or the joining link: each ticket admits one person."
+            ? "Your ticket only opens for your account, on one device at a time. Forwarding this page or link won't let anyone else in."
             : "One code admits one person, once. Don't share screenshots: whoever scans first gets in."}
         </p>
         <div className="mt-4 text-center">
@@ -181,32 +190,192 @@ function linkHost(url: string | null): string | null {
   }
 }
 
-function JoinPanel({ ticketId, hasLink, startsLabel, joinedLabel }: { ticketId: string; hasLink: boolean; startsLabel: string; joinedLabel: string | null }) {
-  if (!hasLink) {
+const JOIN_BUTTON =
+  "inline-flex w-full items-center justify-center gap-2 rounded-md px-5 py-3.5 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove-500 focus-visible:ring-offset-2";
+
+/**
+ * "Join event" is a POST: joining creates an access session and can take over another device, so it
+ * must never happen on a prefetch, a link click from another site or a GET. Opens in a new tab so the
+ * lobby (and its heartbeat) stays open here.
+ */
+function JoinForm({ ticketId, label, takeover = false, tone = "primary" }: { ticketId: string; label: string; takeover?: boolean; tone?: "primary" | "secondary" }) {
+  return (
+    <form method="post" action={`/tickets/${ticketId}/join`} target="_blank" className="mt-5">
+      {takeover ? <input type="hidden" name="takeover" value="1" /> : null}
+      <button
+        type="submit"
+        className={cn(
+          JOIN_BUTTON,
+          tone === "primary" ? "bg-grove-700 text-ivory-50 hover:bg-grove-800" : "border border-ivory-400 bg-ivory-50 text-ink-900 hover:border-ink-400",
+        )}
+      >
+        {label}
+      </button>
+    </form>
+  );
+}
+
+function LobbyStatus({ phase }: { phase: "upcoming" | "doors" | "live" }) {
+  const label = phase === "live" ? "Live now" : phase === "doors" ? "Doors open" : "Upcoming";
+  return (
+    <p className="flex justify-center">
+      <span
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
+          phase === "live" ? "bg-danger-50 text-danger-700" : phase === "doors" ? "bg-grove-50 text-grove-700" : "bg-ivory-200 text-ink-600",
+        )}
+      >
+        {phase === "live" ? <span className="size-1.5 animate-pulse rounded-full bg-danger-600" aria-hidden /> : null}
+        {label}
+      </span>
+    </p>
+  );
+}
+
+/** The online event lobby: everything here is decided server-side by getLobbyState. */
+function Lobby({
+  ticketId,
+  lobby,
+  event,
+  serverNow,
+  joinedLabel,
+}: {
+  ticketId: string;
+  lobby: LobbyState;
+  event: { startsAt: Date; endsAt: Date; timezone: string };
+  serverNow: number;
+  joinedLabel: string | null;
+}) {
+  const opensAt = accessOpensAt(event).getTime();
+  const startsAt = event.startsAt.getTime();
+  const phase = serverNow >= startsAt ? "live" : serverNow >= opensAt ? "doors" : "upcoming";
+  // The next moment this lobby changes on its own.
+  const refreshAt = serverNow < opensAt ? opensAt : serverNow < startsAt ? startsAt : event.endsAt.getTime();
+  const startTime = formatTime(event.startsAt, event.timezone, true);
+  const pulse = (
+    <LobbyPulse ticketId={ticketId} state={lobbyKey(lobby)} refreshAt={refreshAt} serverNow={serverNow} heartbeat={lobby.kind !== "denied"} />
+  );
+
+  if (lobby.kind === "denied") {
+    if (lobby.reason === "not_open") {
+      return (
+        <div className="text-center">
+          {pulse}
+          <LobbyStatus phase="upcoming" />
+          <div className="mx-auto mt-4 flex size-16 items-center justify-center rounded-full bg-grove-50 text-grove-700">
+            <CalendarClock className="size-7" aria-hidden />
+          </div>
+          <p className="mt-4 font-display text-xl font-semibold">Your ticket is valid.</p>
+          <p className="mt-1.5 text-sm text-ink-500">
+            The event begins at {startTime} on {formatDate(event.startsAt, event.timezone, "short")}.
+          </p>
+          <p className="mt-5 rounded-lg bg-ivory-200 px-4 py-3 text-sm">
+            Event access opens in <Countdown target={opensAt} serverNow={serverNow} />
+          </p>
+          <p className="mt-3 text-xs leading-relaxed text-ink-500">
+            Come back here from {formatTime(new Date(opensAt), event.timezone)}. You&apos;ll join with this account: no codes needed.
+          </p>
+        </div>
+      );
+    }
+    const copy: Partial<Record<typeof lobby.reason, [string, string]>> = {
+      no_link: ["Link coming soon", "The organizer hasn't shared the joining link yet. We'll email you as soon as they do."],
+      unpaid: ["Payment not confirmed", "This ticket's order isn't paid, so it can't be used to join yet."],
+      void: ["Ticket void", "This ticket was cancelled, so it can't be used to join."],
+      ended: ["Event ended", "This event has ended."],
+    };
+    const [title, body] = copy[lobby.reason] ?? ["Access unavailable", "This ticket can't be used to join right now."];
     return (
       <div className="rounded-lg bg-ivory-200 px-5 py-8 text-center">
-        <p className="font-display text-xl font-semibold">Link coming soon</p>
-        <p className="mt-1.5 text-sm text-ink-500">The organizer hasn&apos;t shared the joining link yet. We&apos;ll email you as soon as they do.</p>
+        <p className="font-display text-xl font-semibold">{title}</p>
+        <p className="mt-1.5 text-sm text-ink-500">{body}</p>
       </div>
     );
   }
+
+  if (lobby.kind === "active_elsewhere") {
+    return (
+      <div className="text-center">
+        {pulse}
+        <LobbyStatus phase={phase} />
+        <div className="mx-auto mt-4 flex size-16 items-center justify-center rounded-full bg-zest-300 text-ink-900">
+          <Laptop className="size-7" aria-hidden />
+        </div>
+        <p className="mt-4 font-display text-xl font-semibold">
+          {lobby.endedHere === "replaced" ? "You continued on another device" : "Already active on another device"}
+        </p>
+        <p className="mt-1.5 text-sm text-ink-500">
+          Your event session is open on {lobby.device ?? "another device"}, last active {formatTime(lobby.lastSeen, event.timezone)}.
+        </p>
+        <JoinForm ticketId={ticketId} label="Continue on this device" takeover />
+        <p className="mt-3 text-xs leading-relaxed text-ink-500">Each ticket admits one person at a time. The other device will lose access to this event.</p>
+      </div>
+    );
+  }
+
+  const here = lobby.kind === "active_here";
   return (
     <div className="text-center">
-      <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-grove-50 text-grove-700">
-        <Video className="size-7" aria-hidden />
+      {pulse}
+      <LobbyStatus phase={phase} />
+      <div className="mx-auto mt-4 flex size-16 items-center justify-center rounded-full bg-grove-50 text-grove-700">
+        {here ? <Video className="size-7" aria-hidden /> : <ShieldCheck className="size-7" aria-hidden />}
       </div>
-      {/* A plain <a>, not <Link>: joining records attendance, so it must never be prefetched. */}
-      <a
-        href={`/tickets/${ticketId}/join`}
-        target="_blank"
-        rel="noopener"
-        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-md bg-grove-700 px-5 py-3.5 text-base font-semibold text-ivory-50 transition-colors hover:bg-grove-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove-500 focus-visible:ring-offset-2"
-      >
-        {joinedLabel ? "Rejoin event" : "Join event"}
-      </a>
-      <p className="mt-3 text-xs leading-relaxed text-ink-500">
-        {joinedLabel ? `You joined ${joinedLabel}. You can rejoin until the event ends.` : `Starts ${startsLabel}. Come back here when it's time to join.`}
+      <p className="mt-4 font-display text-xl font-semibold">{here ? "You're in." : "You're verified."}</p>
+      <p className="mt-1.5 text-sm text-ink-500">
+        {here ? (
+          "Your event session is active on this device."
+        ) : phase === "live" ? (
+          "The event is live. Join now."
+        ) : (
+          <>
+            Doors are open. The event starts in <Countdown target={startsAt} serverNow={serverNow} />.
+          </>
+        )}
       </p>
+      {lobby.kind === "ready" && lobby.endedHere === "revoked" ? (
+        <p className="mt-3 rounded-md bg-ivory-200 px-3 py-2 text-xs text-ink-600">The organizer ended your previous session. You can join again.</p>
+      ) : null}
+      <JoinForm ticketId={ticketId} label={here || joinedLabel ? "Rejoin event" : phase === "live" ? "Join live event" : "Join event"} />
+      <p className="mt-3 text-xs leading-relaxed text-ink-500">
+        {joinedLabel ? `You first joined ${joinedLabel}. You can rejoin until the event ends.` : `Starts ${startTime}. Opens in a new tab.`}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Shown for a ticket that isn't on the signed-in account, which includes tickets that don't exist:
+ * one answer for both, so the page can't be used to probe ticket ids or learn about their owners.
+ */
+function NotYourTicket({ email }: { email: string }) {
+  return (
+    <div className="flex flex-1 flex-col bg-ink-900">
+      <div className="container-page max-w-md py-12">
+        <div className="rounded-xl bg-ivory-50 px-6 py-8 text-center text-ink-900 shadow-pop animate-fade-up">
+          <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-ivory-200 text-ink-700">
+            <ShieldCheck className="size-6" aria-hidden />
+          </div>
+          <h1 className="mt-4 text-2xl font-semibold">This ticket isn&apos;t on your account</h1>
+          <p className="mt-2 text-sm leading-relaxed text-ink-600">
+            Tickets only open for the account that holds them, so a forwarded ticket or event link won&apos;t work for anyone else. Please sign in with the
+            account used to get your ticket.
+          </p>
+          <p className="mt-4 text-sm text-ink-500">
+            You&apos;re signed in as <span className="font-medium text-ink-900">{email}</span>.
+          </p>
+          <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+            <Link href="/tickets" className={buttonClass("primary")}>
+              My tickets
+            </Link>
+            <form action={logoutAction}>
+              <button type="submit" className={buttonClass("secondary", "md", "w-full")}>
+                Sign out
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

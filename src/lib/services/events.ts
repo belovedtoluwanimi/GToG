@@ -286,19 +286,32 @@ export async function unpublishEvent(db: DbOrTx, userId: string, eventId: string
   return updated;
 }
 
-/** Deletes an event that has never sold or reserved a ticket. */
+/** Orders that took money or issued tickets: paid (including free) and paid-but-awaiting-refund. These make an event undeletable. */
+const SETTLED_ORDER = ["paid", "refund_required"] as const;
+
+export async function countSettledOrders(db: DbOrTx, eventId: string) {
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(orders)
+    .where(and(eq(orders.eventId, eventId), inArray(orders.status, [...SETTLED_ORDER])));
+  return n;
+}
+
+/**
+ * Deletes an event nobody has paid for. Unfinished checkouts (pending, failed, expired) and refunded orders
+ * go with it. A checkout still open at Paystack that completes afterwards is refunded automatically
+ * (see confirmPaystackPayment).
+ */
 export async function deleteEvent(db: Database, userId: string, eventId: string) {
   await db.transaction(async (tx) => {
     await getOwnedEvent(tx, userId, eventId);
-    const [{ n }] = await tx
-      .select({ n: sql<number>`count(*)::int` })
-      .from(orders)
-      .where(and(eq(orders.eventId, eventId), inArray(orders.status, ["pending", "paid", "refund_required"])));
-    if (n > 0) {
-      throw new UserError("This event has orders, so it can't be deleted. Unpublish it to stop sales instead.");
+    // Lock the event's orders so a payment being fulfilled right now either finishes first (and blocks this) or waits.
+    await tx.select({ id: orders.id }).from(orders).where(eq(orders.eventId, eventId)).for("update");
+    if ((await countSettledOrders(tx, eventId)) > 0) {
+      throw new UserError("People have paid for tickets to this event, so it can't be deleted. Unpublish it to stop sales instead.");
     }
-    const stale = tx.select({ id: orders.id }).from(orders).where(eq(orders.eventId, eventId));
-    await tx.delete(orderItems).where(inArray(orderItems.orderId, stale));
+    const unpaid = tx.select({ id: orders.id }).from(orders).where(eq(orders.eventId, eventId));
+    await tx.delete(orderItems).where(inArray(orderItems.orderId, unpaid));
     await tx.delete(orders).where(eq(orders.eventId, eventId));
     await tx.delete(events).where(and(eq(events.id, eventId), eq(events.organizerId, userId)));
   });

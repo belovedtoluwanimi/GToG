@@ -274,6 +274,23 @@ export async function startPaystackCheckout(db: Database, order: Order, initiali
   }
 }
 
+/**
+ * A successful Grove Ticket payment whose order no longer exists: its event was deleted while the buyer was
+ * still at checkout. There is nothing to fulfil, so the money goes back. Other references on the same
+ * Paystack account (not "GT-…") are left alone.
+ */
+async function refundOrphanedPayment(reference: string, verify: (ref: string) => Promise<VerifiedTransaction>, refund: (ref: string) => Promise<void>) {
+  if (!/^GT-[A-Z0-9]+-[A-F0-9]+$/.test(reference)) return;
+  try {
+    const txn = await verify(reference);
+    if (txn.status !== "success" || txn.reference !== reference) return;
+    await refund(reference);
+    console.warn("[payments] refunded a payment for a deleted order", { reference });
+  } catch (err) {
+    console.error("[payments] payment for a deleted order could not be refunded (it may already have been); check it in Paystack", { reference, error: (err as Error).message });
+  }
+}
+
 export type ConfirmResult = { order: Order; newlyPaid: boolean } | null;
 
 /**
@@ -288,7 +305,11 @@ export async function confirmPaystackPayment(
   const verify = deps.verify ?? verifyTransaction;
   const refund = deps.refund ?? refundTransaction;
   const [existing] = await db.select().from(orders).where(eq(orders.reference, reference)).limit(1);
-  if (!existing || existing.provider !== "paystack") return null;
+  if (!existing) {
+    await refundOrphanedPayment(reference, verify, refund);
+    return null;
+  }
+  if (existing.provider !== "paystack") return null;
   if (existing.status === "paid" || existing.status === "refunded" || existing.status === "refund_required") {
     return { order: existing, newlyPaid: false };
   }
@@ -316,12 +337,16 @@ export async function confirmPaystackPayment(
     }
     const outcome = await db.transaction(async (tx) => {
       const locked = await lockOrder(tx, { reference });
-      if (!locked) return null;
+      if (!locked) return null; // deleted (with its event) while we were verifying
       const res = await fulfillLocked(tx, locked);
       const [fresh] = await tx.select().from(orders).where(eq(orders.id, locked.id));
       return { order: fresh, newlyPaid: res.newlyPaid };
     });
-    if (outcome?.order.status === "refund_required") {
+    if (!outcome) {
+      await refundOrphanedPayment(reference, async () => txn, refund);
+      return null;
+    }
+    if (outcome.order.status === "refund_required") {
       try {
         await refund(reference);
         await db.update(orders).set({ status: "refunded", updatedAt: new Date() }).where(eq(orders.id, outcome.order.id));

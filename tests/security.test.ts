@@ -63,7 +63,7 @@ describe("organizer isolation", () => {
     const { event, types } = await makePublishedEvent(org.id, [{ name: "GA", price: 0, quantity: 10 }]);
     const buyer = await makeUser();
     await createOrder(db, buyer.id, event.id, [{ ticketTypeId: types[0].id, quantity: 1 }]);
-    await expect(deleteEvent(db, org.id, event.id)).rejects.toThrow(/can't be deleted/);
+    await expect(deleteEvent(db, org.id, event.id)).rejects.toThrow(/can.t be deleted/); // a free ticket counts as paid
   });
 });
 

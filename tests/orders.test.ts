@@ -234,3 +234,43 @@ describe("paid orders and Paystack verification", () => {
     }
   });
 });
+
+describe("deleting an event with unpaid orders", () => {
+  it("is allowed while orders are only pending, and blocked once someone has paid", async () => {
+    const { deleteEvent } = await import("@/lib/services/events");
+    const org = await makeOrganizer();
+    const { event, types } = await makePublishedEvent(org.id, [{ name: "Regular", price: 2500, quantity: 10 }]);
+    const buyer = await makeUser();
+    await createOrder(db, buyer.id, event.id, [{ ticketTypeId: types[0].id, quantity: 1 }]);
+    const { order: paid } = await createOrder(db, buyer.id, event.id, [{ ticketTypeId: types[0].id, quantity: 1 }]);
+    await confirmPaystackPayment(db, paid.reference, { verify: success(paid.total) });
+    await expect(deleteEvent(db, org.id, event.id)).rejects.toThrow(/paid for tickets/);
+
+    const other = await makePublishedEvent(org.id, [{ name: "Regular", price: 2500, quantity: 10 }]);
+    const { order: abandoned } = await createOrder(db, buyer.id, other.event.id, [{ ticketTypeId: other.types[0].id, quantity: 2 }]);
+    await deleteEvent(db, org.id, other.event.id);
+    expect(await db.select().from(orders).where(eq(orders.id, abandoned.id))).toHaveLength(0);
+  });
+
+  it("refunds a checkout that completes after its event was deleted", async () => {
+    const { deleteEvent } = await import("@/lib/services/events");
+    const org = await makeOrganizer();
+    const { event, types } = await makePublishedEvent(org.id, [{ name: "Regular", price: 2500, quantity: 10 }]);
+    const buyer = await makeUser();
+    const { order } = await createOrder(db, buyer.id, event.id, [{ ticketTypeId: types[0].id, quantity: 1 }]);
+    await deleteEvent(db, org.id, event.id);
+
+    const refunds: string[] = [];
+    const res = await confirmPaystackPayment(db, order.reference, { verify: success(order.total), refund: async (ref) => void refunds.push(ref) });
+    expect(res).toBeNull();
+    expect(refunds).toEqual([order.reference]);
+
+    // Not ours, or not actually paid: nothing is refunded.
+    await confirmPaystackPayment(db, "SOMEONE-ELSES-REF", { verify: success(100), refund: async (ref) => void refunds.push(ref) });
+    await confirmPaystackPayment(db, "GT-ABC123-DEADBEEF01", {
+      verify: async (reference) => ({ status: "abandoned", reference, amount: 100, currency: "NGN" }),
+      refund: async (ref) => void refunds.push(ref),
+    });
+    expect(refunds).toEqual([order.reference]);
+  });
+});

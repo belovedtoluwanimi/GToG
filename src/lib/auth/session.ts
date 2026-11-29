@@ -85,6 +85,15 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   return user;
 });
 
+/**
+ * The current sign-in session's database id (SHA-256 of the cookie), which identifies this
+ * browser/device. Not proof of anything on its own: services re-check it against the sessions table.
+ */
+export async function getAuthSessionId(): Promise<string | null> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  return token ? hashToken(token) : null;
+}
+
 async function currentPath() {
   const h = await headers();
   return h.get("x-grove-path") ?? "/";

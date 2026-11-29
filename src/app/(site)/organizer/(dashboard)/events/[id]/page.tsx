@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AlertTriangle, Globe, EyeOff, Trash2, ScanLine, Users } from "lucide-react";
 import { getDb } from "@/lib/db";
 import { requireOrganizer } from "@/lib/auth/session";
-import { getEventReport } from "@/lib/services/events";
+import { countSettledOrders, getEventReport } from "@/lib/services/events";
 import { orNotFound } from "@/lib/organizer-page";
 import { publishEventAction, unpublishEventAction, deleteEventAction } from "@/lib/actions/organizer";
 import { formatDateTime, relativeTime } from "@/lib/dates";
@@ -26,7 +26,7 @@ export default async function EventOverviewPage({ params }: PageProps<"/organize
   const { event } = r;
   const ended = event.endsAt <= new Date();
   const hasPaid = r.types.some((t) => t.price > 0 && !t.hidden);
-  const canDelete = r.sold === 0 && r.types.every((t) => t.allocated === 0);
+  const canDelete = (await countSettledOrders(getDb(), event.id)) === 0;
 
   return (
     <>
@@ -194,14 +194,14 @@ export default async function EventOverviewPage({ params }: PageProps<"/organize
                 {canDelete ? (
                   <ConfirmDialog
                     title="Delete this event?"
-                    description="This permanently removes the event and its ticket types. This can't be undone."
+                    description="This permanently removes the event and its ticket types. Unfinished checkouts are cancelled, and anyone who completes payment afterwards is refunded automatically. This can't be undone."
                     confirmLabel="Delete event"
                     action={deleteEventAction}
                     hiddenFields={{ eventId: event.id }}
                     trigger={{ label: "Delete event", variant: "ghost", className: "text-danger-600 hover:bg-danger-50 hover:text-danger-700", icon: <Trash2 className="size-4" /> }}
                   />
                 ) : (
-                  <p className="pt-1 text-xs text-ink-500">Events with orders can&apos;t be deleted. Unpublish them to stop sales.</p>
+                  <p className="pt-1 text-xs text-ink-500">People have paid for this event, so it can&apos;t be deleted. Unpublish it to stop sales.</p>
                 )}
               </div>
             </section>
