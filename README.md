@@ -49,7 +49,7 @@ E2E_MOCK_PAYSTACK=http://localhost:4010 E2E_BASE_URL=http://localhost:3100 npx p
 ## Deploying (Vercel)
 
 1. Provision Postgres (Supabase or Neon) and set `DATABASE_URL` (and `DATABASE_URL_UNPOOLED` for migrations if pooled).
-2. Set `APP_URL`, `PAYSTACK_SECRET_KEY`, `PLATFORM_FEE_PERCENT`, `ADMIN_EMAILS`, and optionally `RESEND_API_KEY` + `EMAIL_FROM`.
+2. Set `APP_URL`, `PAYSTACK_SECRET_KEY`, `PLATFORM_FEE_PERCENT`, `ADMIN_EMAILS`, and optionally email: `RESEND_API_KEY` + `EMAIL_FROM`, or Gmail via `SMTP_USER` + `SMTP_PASS`.
 3. In Paystack, set the webhook URL to `https://<your-domain>/api/webhooks/paystack`.
 4. Deploy. The `vercel-build` script runs migrations before `next build`.
 

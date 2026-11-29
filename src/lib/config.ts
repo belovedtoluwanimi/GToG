@@ -32,8 +32,18 @@ export function paymentsEnabled(): boolean {
   return Boolean(process.env.PAYSTACK_SECRET_KEY);
 }
 
+/**
+ * Which email provider is configured: Resend (RESEND_API_KEY + EMAIL_FROM) wins;
+ * otherwise SMTP (SMTP_USER + SMTP_PASS, Gmail by default). Null when neither is set.
+ */
+export function emailProvider(): "resend" | "smtp" | null {
+  if (process.env.RESEND_API_KEY && process.env.EMAIL_FROM) return "resend";
+  if (process.env.SMTP_USER && process.env.SMTP_PASS) return "smtp";
+  return null;
+}
+
 export function emailEnabled(): boolean {
-  return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+  return emailProvider() !== null;
 }
 
 /** Grove Ticket's commission on paid orders, as a percentage of the order total (default 5%). */

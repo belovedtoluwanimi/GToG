@@ -1,22 +1,29 @@
 import "server-only";
-import { emailEnabled, SITE_NAME } from "./config";
+import nodemailer, { type Transporter } from "nodemailer";
+import { emailProvider, SITE_NAME } from "./config";
 
 type Mail = { to: string; subject: string; text: string; html: string };
 
 export type SendResult = { sent: true } | { sent: false; reason: "not_configured" | "provider_error" };
 
 /**
- * Sends transactional email through Resend's HTTP API when RESEND_API_KEY and
- * EMAIL_FROM are configured. In development without configuration, the message
- * is printed to the server console so flows remain testable.
+ * Sends transactional email. Resend's HTTP API is used when RESEND_API_KEY and
+ * EMAIL_FROM are set; otherwise SMTP when SMTP_USER and SMTP_PASS are set
+ * (Gmail with an App Password by default). In development without either, the
+ * message is printed to the server console so flows remain testable.
  */
 export async function sendEmail(mail: Mail): Promise<SendResult> {
-  if (!emailEnabled()) {
+  const provider = emailProvider();
+  if (!provider) {
     if (process.env.NODE_ENV !== "production") {
       console.info(`\n[email:dev] To: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n`);
     }
     return { sent: false, reason: "not_configured" };
   }
+  return provider === "resend" ? sendWithResend(mail) : sendWithSmtp(mail);
+}
+
+async function sendWithResend(mail: Mail): Promise<SendResult> {
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -34,6 +41,39 @@ export async function sendEmail(mail: Mail): Promise<SendResult> {
     return { sent: true };
   } catch (err) {
     console.error("[email] send failed", err);
+    return { sent: false, reason: "provider_error" };
+  }
+}
+
+let smtp: Transporter | undefined;
+
+function smtpTransport(): Transporter {
+  if (!smtp) {
+    const port = Number(process.env.SMTP_PORT ?? "465");
+    smtp = nodemailer.createTransport({
+      host: process.env.SMTP_HOST?.trim() || "smtp.gmail.com",
+      port,
+      secure: port === 465,
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS?.replace(/\s+/g, "") },
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
+    });
+  }
+  return smtp;
+}
+
+/** Gmail only sends as the signed-in account, so the From address defaults to SMTP_USER. */
+function smtpFrom(): string {
+  return process.env.EMAIL_FROM?.trim() || `${SITE_NAME} <${process.env.SMTP_USER}>`;
+}
+
+async function sendWithSmtp(mail: Mail): Promise<SendResult> {
+  try {
+    await smtpTransport().sendMail({ from: smtpFrom(), to: mail.to, subject: mail.subject, text: mail.text, html: mail.html });
+    return { sent: true };
+  } catch (err) {
+    console.error("[email] SMTP send failed", err);
     return { sent: false, reason: "provider_error" };
   }
 }

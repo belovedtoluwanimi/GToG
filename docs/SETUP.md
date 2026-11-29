@@ -12,7 +12,7 @@ and into `.env.local` for local development. Redeploy after changing variables.
 | `ADMIN_EMAILS` | For /admin | 4 |
 | `SUPPORT_EMAIL` | Contact on /privacy and /terms | 4 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | 5 |
-| `RESEND_API_KEY`, `EMAIL_FROM` | For emails | 6 |
+| `RESEND_API_KEY`, `EMAIL_FROM` — or `SMTP_USER`, `SMTP_PASS` | For emails | 6 |
 
 ---
 
@@ -87,14 +87,30 @@ How accounts are matched: a Google account is linked to an existing Grove Ticket
 account never confirmed its email, its password is removed and its sessions are signed out first, so someone who registered with
 another person's email can't keep access. Google-only users can add a password later from **Account → Create a password**.
 
-## 6. Email (Resend)
+## 6. Email
+
+Grove Ticket sends email through **Resend** (needs a domain you own) or, until you have one, through a **Gmail account**.
+If both are set, Resend is used.
+
+### Option A: Gmail (no domain needed)
+
+1. Use a Gmail account made for the app (not your personal one). Turn on **2-Step Verification** at
+   <https://myaccount.google.com/security>.
+2. Open <https://myaccount.google.com/apppasswords>, name it `Grove Ticket`, and click **Create**. Copy the 16-character code.
+3. In Vercel set `SMTP_USER` = the Gmail address and `SMTP_PASS` = the code (spaces are fine). Redeploy.
+
+Emails come from `Grove Ticket <that-address@gmail.com>`. Gmail allows about 500 emails a day; switch to Resend once you
+have a domain. If sending fails, the Vercel logs show `[email] SMTP send failed`; the usual cause is a wrong App Password,
+or 2-Step Verification being turned off (which deletes App Passwords).
+
+### Option B: Resend (your own domain)
 
 1. Sign up at <https://resend.com> → **Domains → Add domain** (e.g. `mail.yourdomain.com`).
 2. Add the DNS records Resend shows (SPF, DKIM) at your DNS provider and wait for **Verified**.
 3. **API Keys → Create** (sending access) → `RESEND_API_KEY`.
 4. `EMAIL_FROM` = `Grove Ticket <tickets@mail.yourdomain.com>` (must use the verified domain).
 
-This enables email confirmation, password reset and ticket confirmation emails. Without it, the site says reset emails are
+Either option enables email confirmation, password reset and ticket confirmation emails. Without one, the site says reset emails are
 unavailable instead of pretending to send them.
 
 ---

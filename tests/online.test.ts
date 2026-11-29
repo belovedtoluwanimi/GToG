@@ -51,6 +51,7 @@ describe("online events: link emails", () => {
   it("emails each ticket holder once, linking to their ticket rather than the raw link", async () => {
     process.env.DATABASE_URL ??= process.env.TEST_DATABASE_URL ?? "postgres://grove:grove@localhost:5432/grove_test";
     delete process.env.RESEND_API_KEY; // dev mode: emails are printed instead of sent
+    delete process.env.SMTP_USER;
     const { event, buyer, ticket } = await onlineEventWithTicket();
     const printed: string[] = [];
     const spy = vi.spyOn(console, "info").mockImplementation((m: string) => void printed.push(m));
