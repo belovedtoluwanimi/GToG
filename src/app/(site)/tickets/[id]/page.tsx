@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, ChevronRight, ExternalLink, MapPin, Sun, Wifi } from "lucide-react";
+import { ChevronLeft, ChevronRight, MapPin, Sun, Video, Wifi } from "lucide-react";
 import { getDb } from "@/lib/db";
 import { requireUser } from "@/lib/auth/session";
 import { getUserTicket, ticketQrSvg } from "@/lib/services/tickets";
@@ -22,8 +22,10 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
   if (!data) notFound();
   const { ticket, event, typeName, typeDescription, organizerName, orderReference, siblings } = data;
 
+  const online = event.format === "online";
   const ended = event.endsAt.getTime() < nowMs();
-  const state = ticket.status === "void" ? "void" : ticket.checkedInAt ? "used" : ended ? "ended" : "valid";
+  // Online tickets stay usable after the first join (people drop out and rejoin), so "used" only applies at the door.
+  const state = ticket.status === "void" ? "void" : ended ? "ended" : online ? "join" : ticket.checkedInAt ? "used" : "valid";
   const qr = state === "valid" ? await ticketQrSvg(ticket.code) : null;
   const index = siblings.indexOf(ticket.id);
   const prev = index > 0 ? siblings[index - 1] : null;
@@ -65,7 +67,14 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
           <div className="perforation" />
 
           <div className="px-6 py-7">
-            {state === "valid" && qr ? (
+            {state === "join" ? (
+              <JoinPanel
+                ticketId={ticket.id}
+                hasLink={Boolean(event.onlineUrl)}
+                startsLabel={formatDateTime(event.startsAt, event.timezone)}
+                joinedLabel={ticket.checkedInAt ? formatDateTime(ticket.checkedInAt, event.timezone) : null}
+              />
+            ) : state === "valid" && qr ? (
               <div className="text-center">
                 <div
                   className="mx-auto aspect-square w-full max-w-[15rem] animate-pop [&_svg]:size-full"
@@ -116,16 +125,15 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
                 </dd>
               </div>
               <div className="col-span-2">
-                <dt className="text-xs text-ink-500">{event.format === "online" ? "Join online" : "Venue"}</dt>
+                <dt className="text-xs text-ink-500">{online ? "Where" : "Venue"}</dt>
                 <dd className="mt-0.5">
-                  {event.format === "online" ? (
-                    event.onlineUrl ? (
-                      <a href={event.onlineUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 break-all font-medium text-grove-700 hover:text-grove-800">
-                        <Wifi className="size-3.5 shrink-0" aria-hidden /> {event.onlineUrl} <ExternalLink className="size-3 shrink-0" aria-hidden />
-                      </a>
-                    ) : (
-                      <span className="text-ink-500">The organizer hasn&apos;t shared the link yet.</span>
-                    )
+                  {online ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Wifi className="size-3.5 shrink-0 text-ink-400" aria-hidden />
+                      <span>
+                        Online{linkHost(event.onlineUrl) ? <span className="text-ink-500"> · via {linkHost(event.onlineUrl)}</span> : null}
+                      </span>
+                    </span>
                   ) : (
                     <span className="flex gap-1.5">
                       <MapPin className="mt-0.5 size-3.5 shrink-0 text-ink-400" aria-hidden />
@@ -147,7 +155,9 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
 
         {typeDescription ? <p className="mt-5 text-center text-sm text-ink-300">{typeDescription}</p> : null}
         <p className="mt-6 text-center text-xs leading-relaxed text-ink-400">
-          One code admits one person, once. Don&apos;t share screenshots: whoever scans first gets in.
+          {online
+            ? "This ticket is for you. Don't share your ticket or the joining link: each ticket admits one person."
+            : "One code admits one person, once. Don't share screenshots: whoever scans first gets in."}
         </p>
         <div className="mt-4 text-center">
           <Link href={`/events/${event.slug}`} className="text-sm font-medium text-grove-300 hover:text-grove-200">
@@ -155,6 +165,48 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
           </Link>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** "zoom.us" from "https://us02web.zoom.us/j/123", so holders know where they're going without exposing the link. */
+function linkHost(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    const parts = host.split(".");
+    return parts.length > 2 && !/^(co|com|org|gov|ac)$/.test(parts[parts.length - 2]) ? parts.slice(-2).join(".") : host;
+  } catch {
+    return null;
+  }
+}
+
+function JoinPanel({ ticketId, hasLink, startsLabel, joinedLabel }: { ticketId: string; hasLink: boolean; startsLabel: string; joinedLabel: string | null }) {
+  if (!hasLink) {
+    return (
+      <div className="rounded-lg bg-ivory-200 px-5 py-8 text-center">
+        <p className="font-display text-xl font-semibold">Link coming soon</p>
+        <p className="mt-1.5 text-sm text-ink-500">The organizer hasn&apos;t shared the joining link yet. We&apos;ll email you as soon as they do.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="text-center">
+      <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-grove-50 text-grove-700">
+        <Video className="size-7" aria-hidden />
+      </div>
+      {/* A plain <a>, not <Link>: joining records attendance, so it must never be prefetched. */}
+      <a
+        href={`/tickets/${ticketId}/join`}
+        target="_blank"
+        rel="noopener"
+        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-md bg-grove-700 px-5 py-3.5 text-base font-semibold text-ivory-50 transition-colors hover:bg-grove-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove-500 focus-visible:ring-offset-2"
+      >
+        {joinedLabel ? "Rejoin event" : "Join event"}
+      </a>
+      <p className="mt-3 text-xs leading-relaxed text-ink-500">
+        {joinedLabel ? `You joined ${joinedLabel}. You can rejoin until the event ends.` : `Starts ${startsLabel}. Come back here when it's time to join.`}
+      </p>
     </div>
   );
 }

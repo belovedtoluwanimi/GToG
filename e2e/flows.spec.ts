@@ -154,3 +154,78 @@ test("auth guards, bad credentials and password reset request", async ({ page })
   await expect(page.getByRole("heading", { name: "This link has expired" })).toBeVisible();
   expect(errors, errors.join("\n")).toEqual([]);
 });
+
+test("online event: link required to publish, attendee joins from their ticket", async ({ page, browser }) => {
+  const errors = collectErrors(page);
+  const id = stamp();
+  const title = `E2E Webinar ${id}`;
+  const link = `https://meet.example.com/e2e-${id}`;
+
+  await signup(page, "Online Org", `online-org-${id}@example.com`, "/organizer/onboarding");
+  await page.getByLabel("Organizer name").fill(`Online Collective ${id}`);
+  await page.getByRole("button", { name: "Turn on organizer tools" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+
+  // Draft without a link is fine...
+  await page.goto("/organizer/events/new");
+  await page.getByLabel("Event title").fill(title);
+  await page.getByLabel("Category").selectOption("Tech");
+  await page.getByLabel("Starts").fill(localInput(5, 14));
+  await page.getByLabel("Ends").fill(localInput(5, 16));
+  await page.getByText("Online", { exact: true }).click();
+  await page.getByRole("button", { name: "Save draft & add tickets" }).click();
+  await expect(page).toHaveURL(/\/organizer\/events\/[0-9a-f-]+\/edit/);
+  const eventId = page.url().match(/events\/([0-9a-f-]+)/)![1];
+  await page.getByLabel("Ticket name").fill("Free seat");
+  await page.getByLabel(/^Price/).fill("0");
+  await page.getByLabel("Quantity available").fill("10");
+  await page.getByRole("button", { name: "Add ticket" }).click();
+  await expect(page.getByText(/0 sold of 10/)).toBeVisible();
+
+  // ...but publishing needs one.
+  await page.goto(`/organizer/events/${eventId}`);
+  await page.getByRole("button", { name: "Publish event" }).click();
+  await expect(page.getByText(/Add the joining link before publishing/).first()).toBeVisible();
+
+  await page.goto(`/organizer/events/${eventId}/edit`);
+  await page.getByLabel("Joining link").fill(link);
+  await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/organizer/events/${eventId}/edit`)),
+    page.getByRole("button", { name: "Save changes" }).click(),
+  ]);
+  await page.goto(`/organizer/events/${eventId}`);
+  await page.getByRole("button", { name: "Publish event" }).click();
+  await expect(page.getByText("On sale").first()).toBeVisible();
+
+  // Attendee: the public page never shows the link; the ticket has a Join button instead of a QR code.
+  const guest = await browser.newContext();
+  const g = await guest.newPage();
+  await signup(g, "Online Guest", `online-guest-${id}@example.com`, "/events?q=" + encodeURIComponent(id));
+  await g.getByRole("link", { name: title }).click();
+  await expect(g.getByText(link)).toHaveCount(0);
+  await g.getByRole("button", { name: "Get free tickets" }).click();
+  await expect(g.getByRole("heading", { name: "You're in." })).toBeVisible();
+  await g.getByRole("link", { name: /Open ticket/ }).first().click();
+  await expect(g.getByRole("img", { name: /QR code for ticket/ })).toHaveCount(0);
+  await expect(g.getByText(link)).toHaveCount(0);
+  await expect(g.getByText("via example.com")).toBeVisible();
+
+  // Join goes through the app (signed-in holder only) and forwards to the real link.
+  const joinUrl = (await g.getByRole("link", { name: "Join event" }).getAttribute("href"))!;
+  expect(joinUrl).toMatch(/^\/tickets\/[0-9a-f-]+\/join$/);
+  const joined = await g.request.get(joinUrl, { maxRedirects: 0 });
+  expect(joined.status()).toBe(303);
+  expect(joined.headers()["location"]).toBe(link);
+
+  // Someone else can't use this ticket's join link.
+  const other = await browser.newContext();
+  const o = await other.newPage();
+  await signup(o, "Not Invited", `not-invited-${id}@example.com`);
+  await expect(o).not.toHaveURL(/\/signup/);
+  await o.goto(joinUrl);
+  await expect(o).toHaveURL(/\/tickets$/);
+
+  await guest.close();
+  await other.close();
+  expect(errors, errors.join("\n")).toEqual([]);
+});

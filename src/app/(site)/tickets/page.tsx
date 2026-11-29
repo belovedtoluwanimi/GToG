@@ -97,7 +97,7 @@ function TicketGroup({ group, past }: { group: Group; past?: boolean }) {
                 {t.status === "void" ? (
                   <Badge tone="danger">Void</Badge>
                 ) : t.checkedInAt ? (
-                  <Badge>Checked in</Badge>
+                  <Badge>{event.format === "online" ? "Joined" : "Checked in"}</Badge>
                 ) : past ? null : (
                   <Badge tone="success" dot>
                     Valid

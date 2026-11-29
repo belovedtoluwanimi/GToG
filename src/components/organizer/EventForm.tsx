@@ -144,7 +144,12 @@ export function EventForm({
             </div>
           </>
         ) : (
-          <Field label="Joining link" error={e.onlineUrl} hint="Only shown to ticket holders, on their ticket." optional>
+          <Field
+            label="Joining link"
+            error={e.onlineUrl}
+            hint="Zoom, Google Meet, YouTube Live… Needed before you publish. Ticket holders join through their ticket, which marks them as attended, and are emailed if you change it."
+            optional
+          >
             {(p) => <Input {...p} type="url" name="onlineUrl" defaultValue={v.onlineUrl} placeholder="https://" inputMode="url" />}
           </Field>
         )}

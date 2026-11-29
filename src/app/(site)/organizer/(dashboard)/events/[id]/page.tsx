@@ -40,6 +40,7 @@ export default async function EventOverviewPage({ params }: PageProps<"/organize
             <ul className="mt-3 space-y-1.5 text-sm">
               <Check ok={r.types.some((t) => !t.hidden)}>At least one visible ticket type</Check>
               <Check ok={!ended}>Event hasn&apos;t ended</Check>
+              {event.format === "online" ? <Check ok={Boolean(event.onlineUrl)}>Joining link added</Check> : null}
               {hasPaid ? <Check ok={paymentsEnabled()}>Online payments are configured for this deployment</Check> : null}
               {hasPaid ? <Check ok={Boolean(payout?.subaccountCode)}>Payout account connected</Check> : null}
             </ul>
@@ -74,7 +75,7 @@ export default async function EventOverviewPage({ params }: PageProps<"/organize
             hint={`${formatMoney(r.gross, event.currency, { free: false })} gross · ${formatMoney(r.fees, event.currency, { free: false })} commission · ${r.paidOrders} order${r.paidOrders === 1 ? "" : "s"}`}
           />
           <Stat label="Tickets issued" value={r.sold} hint={`of ${r.capacity} available`} />
-          <Stat label="Checked in" value={r.checkedIn} hint={r.sold ? `${Math.round((r.checkedIn / r.sold) * 100)}% of tickets` : "—"} />
+          <Stat label={event.format === "online" ? "Joined" : "Checked in"} value={r.checkedIn} hint={r.sold ? `${Math.round((r.checkedIn / r.sold) * 100)}% of tickets` : "—"} />
           <Stat label="Starts" value={<span className="text-lg">{formatDateTime(event.startsAt, event.timezone)}</span>} hint={relativeTime(event.startsAt)} />
         </dl>
 

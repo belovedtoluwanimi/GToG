@@ -213,10 +213,22 @@ export async function createEvent(db: DbOrTx, userId: string, raw: unknown) {
   return event;
 }
 
-export async function updateEvent(db: Database, userId: string, eventId: string, raw: unknown) {
+/** Online events can't be live without somewhere to send ticket holders. */
+const JOIN_LINK_REQUIRED = "Add the joining link before publishing an online event. Ticket holders reach it from their ticket.";
+
+export type JoinLinkChange = "added" | "changed" | null;
+
+/**
+ * Saves event details. `joinLinkChange` says whether an online event's joining
+ * link was added or replaced, so the caller can tell existing ticket holders.
+ */
+export async function updateEvent(db: Database, userId: string, eventId: string, raw: unknown): Promise<{ event: Event; joinLinkChange: JoinLinkChange }> {
   const values = parseEventInput(raw);
   return db.transaction(async (tx) => {
     const existing = await getOwnedEvent(tx, userId, eventId);
+    if (existing.status === "published" && values.format === "online" && !values.onlineUrl) {
+      throw new UserError(JOIN_LINK_REQUIRED, { onlineUrl: "Required while the event is published" });
+    }
     await assertImageOwnership(tx, userId, values.coverImageId);
     if (existing.currency !== values.currency) {
       const [sold] = await tx
@@ -232,13 +244,17 @@ export async function updateEvent(db: Database, userId: string, eventId: string,
       .set({ ...values, updatedAt: new Date() })
       .where(and(eq(events.id, eventId), eq(events.organizerId, userId)))
       .returning();
-    return event;
+    const previousLink = existing.format === "online" ? existing.onlineUrl : null;
+    const joinLinkChange: JoinLinkChange =
+      values.format === "online" && values.onlineUrl && values.onlineUrl !== previousLink ? (previousLink ? "changed" : "added") : null;
+    return { event, joinLinkChange };
   });
 }
 
 export async function publishEvent(db: DbOrTx, userId: string, eventId: string) {
   const event = await getOwnedEvent(db, userId, eventId);
   if (event.endsAt <= new Date()) throw new UserError("This event has already ended.");
+  if (event.format === "online" && !event.onlineUrl) throw new UserError(JOIN_LINK_REQUIRED);
   const types = await db.select().from(ticketTypes).where(eq(ticketTypes.eventId, eventId));
   const visible = types.filter((t) => !t.hidden);
   if (visible.length === 0) throw new UserError("Add at least one visible ticket type before publishing.");

@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getDb } from "../db";
 import { getCurrentUser, type SessionUser } from "../auth/session";
@@ -15,7 +16,9 @@ import {
   unpublishEvent,
   updateEvent,
   updateTicketType,
+  type JoinLinkChange,
 } from "../services/events";
+import { notifyJoinLinkChanged } from "../services/notifications";
 import { activateOrganizer } from "../services/users";
 import { previewAccountName, setupPayoutAccount } from "../services/payouts";
 import { checkInTicket, undoCheckIn, type CheckInResult } from "../services/tickets";
@@ -100,13 +103,18 @@ export async function createEventAction(_prev: FormState, fd: FormData): Promise
 export async function updateEventAction(eventId: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const user = await organizer();
   const values = Object.fromEntries(Object.entries(eventFields(fd)).map(([k, v]) => [k, String(v ?? "")]));
+  let joinLinkChange: JoinLinkChange = null;
   try {
-    await updateEvent(getDb(), user.id, eventId, eventFields(fd));
+    ({ joinLinkChange } = await updateEvent(getDb(), user.id, eventId, eventFields(fd)));
   } catch (err) {
     return toFormState(err, values);
   }
   refresh(eventId);
-  return { success: "Event details saved." };
+  if (joinLinkChange) {
+    const kind = joinLinkChange;
+    after(() => notifyJoinLinkChanged(eventId, kind)); // emails go out after the response, so saving stays fast
+  }
+  return { success: joinLinkChange ? "Event details saved. Anyone who already has a ticket will be emailed the joining link." : "Event details saved." };
 }
 
 export async function addTicketTypeAction(eventId: string, _prev: FormState, fd: FormData): Promise<FormState> {

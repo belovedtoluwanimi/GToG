@@ -36,7 +36,7 @@ export default async function AttendeesPage({ params, searchParams }: PageProps<
             <input id="attendee-q" name="q" type="search" defaultValue={term} placeholder="Name, email, code or reference" className={cn(controlClass, "h-10 pl-10")} />
           </form>
           <p className="text-sm text-ink-500">
-            {attendees.length} ticket{attendees.length === 1 ? "" : "s"} · {checkedIn} checked in
+            {attendees.length} ticket{attendees.length === 1 ? "" : "s"} · {checkedIn} {event.format === "online" ? "joined" : "checked in"}
           </p>
           <a href={`/organizer/events/${event.id}/attendees/export`} className={buttonClass("secondary", "sm", "ml-auto")} download>
             <Download className="size-4" aria-hidden /> Export CSV
@@ -75,9 +75,9 @@ export default async function AttendeesPage({ params, searchParams }: PageProps<
                       {a.status === "void" ? (
                         <Badge tone="danger">Void</Badge>
                       ) : a.checkedInAt ? (
-                        <Badge tone="success">In · {formatDateTime(a.checkedInAt, event.timezone).split(" · ")[1]}</Badge>
+                        <Badge tone="success">{event.format === "online" ? "Joined" : "In"} · {formatDateTime(a.checkedInAt, event.timezone).split(" · ")[1]}</Badge>
                       ) : (
-                        <Badge>Not arrived</Badge>
+                        <Badge>{event.format === "online" ? "Not joined" : "Not arrived"}</Badge>
                       )}
                     </td>
                   </tr>

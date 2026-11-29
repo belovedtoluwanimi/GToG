@@ -126,7 +126,7 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
                     <p className="font-mono text-sm text-ink-500">{formatTicketCode(t.code)}</p>
                   </div>
                   <span className="flex items-center gap-1.5 text-sm font-medium text-grove-700">
-                    Show QR <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                    {event.format === "online" ? "Open ticket" : "Show QR"} <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
                   </span>
                 </Link>
               </li>

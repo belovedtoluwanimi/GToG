@@ -165,3 +165,39 @@ export async function checkInCounts(db: DbOrTx, eventId: string) {
     .where(and(eq(tickets.eventId, eventId), eq(tickets.status, "valid")));
   return row;
 }
+
+// ---------------------------------------------------------------------------
+// Online events
+// ---------------------------------------------------------------------------
+
+/** Joining counts as check-in from this long before the start. */
+export const ONLINE_CHECKIN_OPENS_MS = 60 * 60_000;
+
+export type JoinResult =
+  | { ok: true; url: string; checkedIn: boolean }
+  | { ok: false; reason: "not_found" | "not_online" | "void" | "ended" | "no_link" };
+
+/**
+ * Sends a ticket holder to an online event's joining link and records their
+ * attendance. Joining from an hour before the start counts as check-in; the
+ * first join is kept, so rejoining doesn't move the time.
+ */
+export async function joinOnlineEvent(db: DbOrTx, userId: string, ticketId: string, now = new Date()): Promise<JoinResult> {
+  const data = await getUserTicket(db, userId, ticketId);
+  if (!data) return { ok: false, reason: "not_found" };
+  const { ticket, event } = data;
+  if (event.format !== "online") return { ok: false, reason: "not_online" };
+  if (ticket.status === "void") return { ok: false, reason: "void" };
+  if (now.getTime() > event.endsAt.getTime()) return { ok: false, reason: "ended" };
+  if (!event.onlineUrl) return { ok: false, reason: "no_link" };
+  let checkedIn = false;
+  if (!ticket.checkedInAt && now.getTime() >= event.startsAt.getTime() - ONLINE_CHECKIN_OPENS_MS) {
+    const res = await db
+      .update(tickets)
+      .set({ checkedInAt: now, checkedInBy: userId })
+      .where(and(eq(tickets.id, ticket.id), isNull(tickets.checkedInAt), eq(tickets.status, "valid")))
+      .returning({ id: tickets.id });
+    checkedIn = res.length > 0;
+  }
+  return { ok: true, url: event.onlineUrl, checkedIn };
+}
