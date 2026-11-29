@@ -25,6 +25,11 @@ export default async function SignupPage({ searchParams }: PageProps<"/signup">)
         ) : null}
         <SignupForm next={next} />
       </div>
+      <p className="mt-6 text-center text-xs leading-relaxed text-ink-500">
+        By creating an account you agree to our{" "}
+        <Link href="/terms" className="font-medium text-grove-700 hover:text-grove-800">Terms of Service</Link> and{" "}
+        <Link href="/privacy" className="font-medium text-grove-700 hover:text-grove-800">Privacy Policy</Link>.
+      </p>
       <p className="mt-8 text-center text-sm text-ink-500">
         Already have an account?{" "}
         <Link href={`/login${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-grove-700 hover:text-grove-800">

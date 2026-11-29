@@ -17,7 +17,11 @@ export function SiteFooter() {
       <div className="border-t border-white/10">
         <div className="container-page flex flex-col gap-2 py-6 text-xs text-ink-400 sm:flex-row sm:justify-between">
           <p>© {new Date().getFullYear()} Grove Ticket · Part of Grove Connect</p>
-          <p>Payments processed securely by Paystack.</p>
+          <p className="flex flex-wrap gap-x-4 gap-y-1">
+            <Link href="/privacy" className="hover:text-ivory-200">Privacy Policy</Link>
+            <Link href="/terms" className="hover:text-ivory-200">Terms of Service</Link>
+            <span>Payments processed securely by Paystack.</span>
+          </p>
         </div>
       </div>
     </footer>

@@ -10,6 +10,7 @@ and into `.env.local` for local development. Redeploy after changing variables.
 | `APP_URL` | Yes | 2 |
 | `PAYSTACK_SECRET_KEY`, `PLATFORM_FEE_PERCENT`, `PAYSTACK_FEE_BEARER` | For paid tickets | 3 |
 | `ADMIN_EMAILS` | For /admin | 4 |
+| `SUPPORT_EMAIL` | Contact on /privacy and /terms | 4 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | 5 |
 | `RESEND_API_KEY`, `EMAIL_FROM` | For emails | 6 |
 
@@ -58,6 +59,10 @@ Organizers must re-add payout accounts after switching to live: test subaccounts
 
 `ADMIN_EMAILS` = comma-separated emails that may open `/admin` (commission and revenue reporting),
 e.g. `you@yourcompany.com,finance@yourcompany.com`. Those people sign up normally with that email.
+
+`SUPPORT_EMAIL` = the public contact address shown on `/privacy` and `/terms` (privacy requests, account deletion, support).
+Until it is set, those pages tell people to reply to any Grove Ticket email instead.
+Google's Branding page asks for links to both: use `$APP_URL/privacy` and `$APP_URL/terms`.
 
 ## 5. Google sign-in
 

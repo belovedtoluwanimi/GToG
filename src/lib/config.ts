@@ -57,3 +57,14 @@ export function isPlatformAdmin(email: string): boolean {
   const list = (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
   return list.includes(email.toLowerCase());
 }
+
+/** Public contact address shown on the Privacy Policy and Terms (SUPPORT_EMAIL). Null until it is set. */
+export function supportEmail(): string | null {
+  const v = process.env.SUPPORT_EMAIL?.trim();
+  return v ? v : null;
+}
+
+/** The legal operator named in the Privacy Policy and Terms. */
+export const LEGAL_OPERATOR = "Grove Connect";
+/** Bump when the Privacy Policy or Terms change materially. */
+export const LEGAL_LAST_UPDATED = "29 November 2026";
