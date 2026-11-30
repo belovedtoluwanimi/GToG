@@ -6,6 +6,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EventCard, EventCardSkeleton } from "@/components/events/EventCard";
 import { Reveal } from "@/components/marketing/Reveal";
+import { InstallGuide } from "@/components/marketing/InstallGuide";
 import { CategoryRail, DashboardMockup, PayoutSplit, ScanDemo, TicketPhone, VenueChip } from "@/components/marketing/Mockups";
 import { getDb } from "@/lib/db";
 import { listPublicEvents } from "@/lib/services/events";
@@ -136,6 +137,25 @@ export default function HomePage() {
           </Reveal>
           <div className="mt-14">
             <ScanDemo />
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------- Get the app */}
+      <section id="get-the-app" className="on-dark relative scroll-mt-16 overflow-hidden bg-ink-950 text-ivory-100" aria-labelledby="app-heading">
+        <div aria-hidden className="absolute -left-40 bottom-0 size-[32rem] rounded-full bg-zest-400/10 blur-3xl" />
+        <div className="container-page relative py-20 md:py-28">
+          <Reveal>
+            <p className="eyebrow text-zest-400">Get the app</p>
+            <h2 id="app-heading" className="mt-3 max-w-xl text-4xl font-semibold sm:text-5xl">
+              Grove Ticket on your phone, in a few taps.
+            </h2>
+            <p className="mt-5 max-w-xl text-lg leading-relaxed text-ivory-200/80">
+              No app store needed. Add Grove Ticket to your Home Screen and your tickets are one tap away. Watch how, step by step.
+            </p>
+          </Reveal>
+          <div className="mt-14">
+            <InstallGuide />
           </div>
         </div>
       </section>

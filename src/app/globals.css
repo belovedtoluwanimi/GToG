@@ -230,3 +230,7 @@
   .demo-scan-layer { opacity: 1 !important; }
   .motion-dots { display: none; }
 }
+
+/* Install walkthrough: per-step progress bar (duration set inline). */
+@keyframes install-progress { from { width: 0; } to { width: 100%; } }
+.install-progress { width: 0; animation: install-progress linear forwards; }
