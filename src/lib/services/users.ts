@@ -204,3 +204,9 @@ export async function getSignInMethods(db: DbOrTx, userId: string) {
   const links = await db.select({ provider: oauthAccounts.provider, email: oauthAccounts.email }).from(oauthAccounts).where(eq(oauthAccounts.userId, userId));
   return { hasPassword: Boolean(u?.hasPassword), google: links.find((l) => l.provider === "google") ?? null };
 }
+
+/** Saves the automatic sign-out choice: one of IDLE_TIMEOUT_CHOICES (minutes), or null for the 30-day default. */
+export async function setIdleTimeout(db: DbOrTx, userId: string, minutes: number | null, allowed: readonly number[]) {
+  if (minutes !== null && !allowed.includes(minutes)) throw new UserError("Choose one of the options.");
+  await db.update(users).set({ idleTimeoutMinutes: minutes, updatedAt: new Date() }).where(eq(users.id, userId));
+}

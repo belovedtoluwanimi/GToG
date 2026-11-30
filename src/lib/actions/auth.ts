@@ -4,7 +4,19 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { removeAvatar, setAvatar } from "../services/avatar";
 import { getDb } from "../db";
-import { beginSignIn, clientIp, createSession, destroyAllSessions, destroySession, getCurrentUser, verifyPath } from "../auth/session";
+import {
+  IDLE_TIMEOUT_CHOICES,
+  beginSignIn,
+  clientIp,
+  createSession,
+  destroyAllSessions,
+  destroySession,
+  getAuthSessionId,
+  getCurrentUser,
+  verifyPath,
+} from "../auth/session";
+import { eq } from "drizzle-orm";
+import { sessions } from "../db/schema";
 import { rateLimit } from "../rate-limit";
 import { emailSchema, fieldErrors, loginSchema, passwordSchema, signupSchema } from "../validation";
 import {
@@ -15,6 +27,7 @@ import {
   findUserByEmail,
   markEmailVerified,
   registerUser,
+  setIdleTimeout,
   setPassword,
   updateProfile,
 } from "../services/users";
@@ -226,4 +239,28 @@ export async function removeAvatarAction(): Promise<FormState> {
   }
   revalidatePath("/", "layout");
   return { success: "Profile picture removed." };
+}
+
+export async function setIdleTimeoutAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login?next=/account");
+  const raw = String(formData.get("idleTimeout") ?? "");
+  const minutes = raw === "" || raw === "default" ? null : Number(raw);
+  try {
+    const db = getDb();
+    await setIdleTimeout(db, user.id, minutes, IDLE_TIMEOUT_CHOICES);
+    // Count from now, so a short limit doesn't sign this device out the moment it's saved.
+    const sid = await getAuthSessionId();
+    if (sid) await db.update(sessions).set({ lastSeenAt: new Date() }).where(eq(sessions.id, sid));
+  } catch (err) {
+    return toFormState(err);
+  }
+  revalidatePath("/", "layout");
+  return { success: minutes ? "Automatic sign-out saved." : "You'll stay signed in for up to 30 days." };
+}
+
+/** Called by the browser when the inactivity limit passes with the app open. */
+export async function idleSignOutAction() {
+  await destroySession();
+  redirect("/login?reason=idle");
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { BadgeCheck, MailWarning } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { ProfileForm, PasswordForm, ResendVerification } from "@/components/account/AccountForms";
+import { IdleTimeoutForm, ProfileForm, PasswordForm, ResendVerification } from "@/components/account/AccountForms";
 import { logoutAction } from "@/lib/actions/auth";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { getDb } from "@/lib/db";
@@ -85,6 +85,9 @@ export default async function AccountPage() {
         </Section>
         <Section title="Two-step sign-in">
           <TwoFactorSettings {...twoFactorProps} />
+        </Section>
+        <Section title="Automatic sign-out">
+          <IdleTimeoutForm minutes={user.idleTimeoutMinutes} />
         </Section>
         <Section title="Session">
           <form action={logoutAction}>

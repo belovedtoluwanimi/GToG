@@ -60,6 +60,8 @@ export const users = pgTable(
     totpEnabledAt: ts("totp_enabled_at"),
     /** Last 30-second step accepted, so a code can't be replayed. */
     totpLastStep: integer("totp_last_step"),
+    /** Sign out after this many minutes without using the app. Null means the 30-day default. */
+    idleTimeoutMinutes: integer("idle_timeout_minutes"),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
@@ -91,6 +93,8 @@ export const sessions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     expiresAt: ts("expires_at").notNull(),
+    /** When this device last used the app (updated at most once a minute), for automatic sign-out. */
+    lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("sessions_user_idx").on(t.userId)],

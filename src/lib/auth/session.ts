@@ -12,7 +12,15 @@ export const SESSION_COOKIE = "grove_session";
 const SESSION_DAYS = 30;
 const RENEW_WHEN_DAYS_LEFT = 15;
 
-export type SessionUser = Pick<User, "id" | "email" | "name" | "emailVerifiedAt" | "organizerName" | "avatarImageId">;
+export type SessionUser = Pick<User, "id" | "email" | "name" | "emailVerifiedAt" | "organizerName" | "avatarImageId" | "idleTimeoutMinutes">;
+
+/** Choices offered for automatic sign-out, in minutes. Null (not listed) is the 30-day default. */
+export const IDLE_TIMEOUT_CHOICES = [15, 60, 1440, 10080] as const;
+
+/** How often "last seen" is written: often enough for a 15-minute limit, rarely enough to be cheap. */
+function touchEveryMs(idleMinutes: number | null) {
+  return idleMinutes ? 60_000 : 15 * 60_000;
+}
 
 /** Holds a sign-in that passed its first step and is waiting for the authenticator code. */
 export const TWO_FACTOR_COOKIE = "grove_2fa";
@@ -83,13 +91,25 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       emailVerifiedAt: users.emailVerifiedAt,
       organizerName: users.organizerName,
       avatarImageId: users.avatarImageId,
+      idleTimeoutMinutes: users.idleTimeoutMinutes,
       expiresAt: sessions.expiresAt,
+      lastSeenAt: sessions.lastSeenAt,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date())))
     .limit(1);
   if (!row) return null;
+
+  // Automatic sign-out after the user's chosen period of inactivity.
+  const idleMs = Date.now() - row.lastSeenAt.getTime();
+  if (row.idleTimeoutMinutes && idleMs > row.idleTimeoutMinutes * 60_000) {
+    await db.delete(sessions).where(eq(sessions.id, id));
+    return null; // requireUser sees the leftover cookie and says the session ended
+  }
+  if (idleMs > touchEveryMs(row.idleTimeoutMinutes)) {
+    await db.update(sessions).set({ lastSeenAt: new Date() }).where(eq(sessions.id, id));
+  }
 
   // Sliding expiry: extend long-lived sessions in the database. The cookie is
   // refreshed the next time a server action runs (cookies are read-only during render).
@@ -111,8 +131,9 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   if (Math.random() < 0.01) {
     await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   }
-  const { expiresAt: _ignored, ...user } = row;
+  const { expiresAt: _ignored, lastSeenAt: _seen, ...user } = row;
   void _ignored;
+  void _seen;
   return user;
 });
 

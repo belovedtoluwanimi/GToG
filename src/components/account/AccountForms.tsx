@@ -1,10 +1,10 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
-import { Field, FormMessage, Input } from "@/components/ui/Field";
+import { Field, FormMessage, Input, Select } from "@/components/ui/Field";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { PasswordInput } from "@/components/auth/PasswordInput";
-import { changePasswordAction, resendVerificationAction, updateProfileAction } from "@/lib/actions/auth";
+import { changePasswordAction, resendVerificationAction, setIdleTimeoutAction, updateProfileAction } from "@/lib/actions/auth";
 import { toast } from "@/components/ui/Toaster";
 
 export function ProfileForm({ name, organizerName }: { name: string; organizerName: string | null }) {
@@ -64,6 +64,42 @@ export function ResendVerification() {
       {state.success ? <FormMessage tone="success">{state.success}</FormMessage> : null}
       <SubmitButton variant="secondary" size="sm" pendingLabel="Sending…">
         Send confirmation link
+      </SubmitButton>
+    </form>
+  );
+}
+
+const IDLE_OPTIONS = [
+  { value: "15", label: "15 minutes" },
+  { value: "60", label: "1 hour" },
+  { value: "1440", label: "1 day" },
+  { value: "10080", label: "7 days" },
+  { value: "default", label: "30 days (default)" },
+];
+
+export function IdleTimeoutForm({ minutes }: { minutes: number | null }) {
+  const [state, action] = useActionState(setIdleTimeoutAction, {});
+  // Saving refreshes the header (which runs the timer), so confirm inline rather than with a toast.
+  return (
+    <form action={action} className="space-y-4">
+      {state.error ? <FormMessage>{state.error}</FormMessage> : null}
+      {state.success ? <FormMessage tone="success">{state.success}</FormMessage> : null}
+      <Field
+        label="Sign me out after I've been inactive for"
+        hint="Use a short time on a shared or borrowed phone. If it's short, open your ticket before you reach the door."
+      >
+        {(p) => (
+          <Select {...p} name="idleTimeout" defaultValue={minutes ? String(minutes) : "default"}>
+            {IDLE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      <SubmitButton variant="secondary" size="sm" pendingLabel="Saving…">
+        Save
       </SubmitButton>
     </form>
   );

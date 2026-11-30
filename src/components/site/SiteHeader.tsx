@@ -8,6 +8,7 @@ import { MobileNav } from "./MobileNav";
 import { AccountMenu } from "./AccountMenu";
 import { isPlatformAdmin, supportEmail } from "@/lib/config";
 import { NavLink } from "./NavLink";
+import { IdleSignOut } from "@/components/account/IdleSignOut";
 import { cn } from "@/lib/cn";
 
 export async function SiteHeader({ tone = "light" }: { tone?: "light" | "dark" }) {
@@ -79,6 +80,7 @@ export async function SiteHeader({ tone = "light" }: { tone?: "light" | "dark" }
           logout={logoutAction}
         />
       </div>
+      {user?.idleTimeoutMinutes ? <IdleSignOut minutes={user.idleTimeoutMinutes} /> : null}
     </header>
   );
 }

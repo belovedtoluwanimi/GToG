@@ -124,3 +124,27 @@ test("profile picture: upload, shown in the header, remove", async ({ page }) =>
   await expect(page.locator('main img[src^="/api/images/"]')).toHaveCount(0);
   await expect(page.locator('header img[src^="/api/images/"]')).toHaveCount(0);
 });
+
+test("automatic sign-out: a page left open signs itself out after the chosen time", async ({ page }) => {
+  await page.clock.install();
+  await signup(page, "Idle Person", `idle-${stamp()}@example.com`);
+  await page.getByLabel("Sign me out after I've been inactive for").selectOption("15");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Automatic sign-out saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Sign me out after I've been inactive for")).toHaveValue("15");
+
+  // 10 idle minutes: still signed in.
+  await page.clock.fastForward("10:00");
+  await expect(page).toHaveURL(/\/account/);
+  // Activity restarts the clock.
+  await page.mouse.click(5, 300);
+  await page.clock.fastForward("10:00");
+  await expect(page).toHaveURL(/\/account/);
+  // 16 minutes without touching it: signed out.
+  await page.clock.fastForward("16:00");
+  await expect(page).toHaveURL(/\/login\?reason=idle/);
+  await expect(page.getByText("You were signed out after being inactive.")).toBeVisible();
+  await page.goto("/account");
+  await expect(page).toHaveURL(/\/login/);
+});

@@ -25,6 +25,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const notice =
     typeof sp.error === "string" && ERRORS[sp.error]
       ? ERRORS[sp.error]
+      : sp.reason === "idle"
+      ? "You were signed out after being inactive. Sign in again to continue."
       : sp.reason === "expired"
       ? "Your session has ended. Sign in again to continue."
       : next.startsWith("/tickets/")
