@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { LogOut, Menu, Search, Sparkles, X } from "lucide-react";
+import { Info, LogOut, Menu, Search, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { buttonClass } from "@/components/ui/Button";
 import { accountSections, initials, type NavUser } from "./account-nav";
@@ -98,6 +98,9 @@ export function MobileNav({ dark, user, organizerHref, supportEmail, logout }: P
                 </Link>
                 <Link href={organizerHref} className={link}>
                   <Sparkles className="size-4 text-ink-500" aria-hidden /> For organizers
+                </Link>
+                <Link href="/about" className={link}>
+                  <Info className="size-4 text-ink-500" aria-hidden /> About us
                 </Link>
               </nav>
               <div className="mt-6 grid gap-2">

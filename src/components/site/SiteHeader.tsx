@@ -41,6 +41,9 @@ export async function SiteHeader({ tone = "light" }: { tone?: "light" | "dark" }
           <NavLink href={organizerHref} dark={dark} match="/organiz">
             {user?.organizerName ? "Organizer" : "For organizers"}
           </NavLink>
+          <NavLink href="/about" dark={dark}>
+            About us
+          </NavLink>
         </nav>
 
         <div className="ml-auto hidden items-center gap-2 md:flex">

@@ -11,7 +11,7 @@ export function SiteFooter() {
             Ticketing from the Grove Connect family. Verified payments, one QR code per guest, and check-in that takes a second.
           </p>
         </div>
-        <FooterCol title="Attend" links={[["Discover events", "/events"], ["My tickets", "/tickets"], ["Create account", "/signup"]]} />
+        <FooterCol title="Attend" links={[["Discover events", "/events"], ["My tickets", "/tickets"], ["About us", "/about"], ["Create account", "/signup"]]} />
         <FooterCol title="Organize" links={[["Why Grove Ticket", "/organize"], ["Organizer dashboard", "/organizer"], ["Create an event", "/organizer/events/new"]]} />
       </div>
       <div className="border-t border-white/10">

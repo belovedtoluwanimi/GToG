@@ -1,4 +1,4 @@
-import { CalendarPlus, LayoutDashboard, LifeBuoy, Search, ShieldCheck, Sparkles, Ticket, UserRound, Wallet } from "lucide-react";
+import { CalendarPlus, Info, LayoutDashboard, LifeBuoy, Search, ShieldCheck, Sparkles, Ticket, UserRound, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
 
 export type NavUser = { name: string; email: string; isOrganizer: boolean; isAdmin: boolean };
@@ -14,6 +14,7 @@ export function accountSections(user: NavUser, supportEmail: string | null): Nav
       items: [
         { href: "/tickets", label: "My tickets", icon: <Ticket className={icon} /> },
         { href: "/events", label: "Discover events", icon: <Search className={icon} /> },
+        { href: "/about", label: "About us", icon: <Info className={icon} /> },
       ],
     },
     user.isOrganizer
