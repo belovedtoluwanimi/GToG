@@ -147,3 +147,19 @@ describe("authentication primitives", () => {
     expect(isValidWebhookSignature(body, "abc")).toBe(false);
   });
 });
+
+describe("platform admin", () => {
+  it("only admits listed addresses that the account has confirmed", async () => {
+    const { isPlatformAdmin } = await import("@/lib/config");
+    const prev = process.env.ADMIN_EMAILS;
+    process.env.ADMIN_EMAILS = " Boss@Example.com , other@example.com";
+    try {
+      expect(isPlatformAdmin({ email: "boss@example.com", emailVerifiedAt: new Date() })).toBe(true);
+      expect(isPlatformAdmin({ email: "boss@example.com", emailVerifiedAt: null })).toBe(false);
+      expect(isPlatformAdmin({ email: "someone@example.com", emailVerifiedAt: new Date() })).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.ADMIN_EMAILS;
+      else process.env.ADMIN_EMAILS = prev;
+    }
+  });
+});

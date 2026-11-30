@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
   const user = await requireUser();
-  if (!isPlatformAdmin(user.email)) notFound(); // indistinguishable from a missing page
+  if (!isPlatformAdmin(user)) notFound(); // indistinguishable from a missing page
   const r = await getPlatformReport(getDb());
   const fmt = (k: "gross" | "commission") =>
     r.totals.length ? r.totals.map((t) => formatMoney(t[k], t.currency, { free: false })).join(" · ") : formatMoney(0, "NGN", { free: false });

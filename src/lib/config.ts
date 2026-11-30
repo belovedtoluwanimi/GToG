@@ -70,10 +70,15 @@ export function paystackFeeBearer(): "subaccount" | "account" {
   return process.env.PAYSTACK_FEE_BEARER === "account" ? "account" : "subaccount";
 }
 
-/** Comma-separated list of emails allowed to view platform-level reporting at /admin. */
-export function isPlatformAdmin(email: string): boolean {
+/**
+ * Who may view platform-level reporting at /admin: an address listed in ADMIN_EMAILS (comma-separated)
+ * that the account has confirmed. Without the confirmation, anyone could sign up with an admin's
+ * address before that admin did and get in.
+ */
+export function isPlatformAdmin(user: { email: string; emailVerifiedAt: Date | null }): boolean {
+  if (!user.emailVerifiedAt) return false;
   const list = (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return list.includes(email.toLowerCase());
+  return list.includes(user.email.toLowerCase());
 }
 
 /** Public contact address shown on the Privacy Policy and Terms (SUPPORT_EMAIL). Null until it is set. */
