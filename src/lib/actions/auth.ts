@@ -1,8 +1,10 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { removeAvatar, setAvatar } from "../services/avatar";
 import { getDb } from "../db";
-import { clientIp, createSession, destroyAllSessions, destroySession, getCurrentUser } from "../auth/session";
+import { beginSignIn, clientIp, createSession, destroyAllSessions, destroySession, getCurrentUser, verifyPath } from "../auth/session";
 import { rateLimit } from "../rate-limit";
 import { emailSchema, fieldErrors, loginSchema, passwordSchema, signupSchema } from "../validation";
 import {
@@ -68,8 +70,11 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
     if (!allowed) return { error: "Too many sign-in attempts. Wait 15 minutes, or reset your password.", values };
     const user = await authenticate(getDb(), parsed.data.email, parsed.data.password);
     if (!user) return { error: "That email and password don't match an account.", values };
-    await createSession(user.id);
+    if ((await beginSignIn(user.id)) === "needs_code") {
+      redirect(verifyPath(safeNext(formData.get("next"), "")));
+    }
   } catch (err) {
+    rethrowIfNavigation(err);
     return toFormState(err, values);
   }
   redirect(safeNext(formData.get("next"), "/tickets"));
@@ -133,7 +138,10 @@ export async function resetPasswordAction(_prev: FormState, formData: FormData):
     await setPassword(db, userId, password);
     await markEmailVerified(db, userId); // they proved control of the inbox
     await destroyAllSessions(userId);
-    await createSession(userId);
+    if ((await beginSignIn(userId)) === "needs_code") {
+      await flash("Password updated. Enter your sign-in code to finish.");
+      redirect(verifyPath("/tickets"));
+    }
     await flash("Password updated. You're signed in.");
   } catch (err) {
     rethrowIfNavigation(err);
@@ -191,4 +199,31 @@ export async function changePasswordAction(_prev: FormState, formData: FormData)
   } catch (err) {
     return toFormState(err);
   }
+}
+
+export async function uploadAvatarAction(formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return { error: "Sign in first." };
+  const file = formData.get("file");
+  if (!(file instanceof File)) return { error: "Choose a picture to upload." };
+  try {
+    if (!(await rateLimit(`avatar:${user.id}`, 20, 3600))) return { error: "Too many uploads. Try again later." };
+    await setAvatar(getDb(), user.id, Buffer.from(await file.arrayBuffer()));
+  } catch (err) {
+    return toFormState(err);
+  }
+  revalidatePath("/", "layout");
+  return { success: "Profile picture updated." };
+}
+
+export async function removeAvatarAction(): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return { error: "Sign in first." };
+  try {
+    await removeAvatar(getDb(), user.id);
+  } catch (err) {
+    return toFormState(err);
+  }
+  revalidatePath("/", "layout");
+  return { success: "Profile picture removed." };
 }

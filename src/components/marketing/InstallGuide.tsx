@@ -311,7 +311,7 @@ const ANDROID: Step[] = [
   },
   {
     title: "Tap “Install the app”",
-    body: "It's at the bottom of the menu. (Or use Chrome's ⋮ menu → Install app.)",
+    body: "It's at the bottom of the menu. If Chrome can't install it in one tap yet, the button shows you how to add it from Chrome's ⋮ menu instead.",
     screen: (
       <>
         <ChromeBar />

@@ -18,7 +18,7 @@ export async function SiteHeader({ tone = "light" }: { tone?: "light" | "dark" }
     user = null; // header must render even if the database is unreachable
   }
   const dark = tone === "dark";
-  const navUser = user ? { name: user.name, email: user.email, isOrganizer: Boolean(user.organizerName), isAdmin: isPlatformAdmin(user) } : null;
+  const navUser = user ? { name: user.name, email: user.email, isOrganizer: Boolean(user.organizerName), isAdmin: isPlatformAdmin(user), avatarUrl: user.avatarImageId ? `/api/images/${user.avatarImageId}` : null } : null;
   const support = supportEmail();
   const organizerHref = user?.organizerName ? "/organizer" : user ? "/organizer/onboarding" : "/organize";
 

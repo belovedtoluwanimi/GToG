@@ -6,12 +6,16 @@ import { and, eq, gt, lt } from "drizzle-orm";
 import { getDb } from "../db";
 import { sessions, users, type User } from "../db/schema";
 import { generateToken, hashToken } from "./tokens";
+import { createLoginChallenge, isTwoFactorEnabled } from "../services/two-factor";
 
 export const SESSION_COOKIE = "grove_session";
 const SESSION_DAYS = 30;
 const RENEW_WHEN_DAYS_LEFT = 15;
 
-export type SessionUser = Pick<User, "id" | "email" | "name" | "emailVerifiedAt" | "organizerName">;
+export type SessionUser = Pick<User, "id" | "email" | "name" | "emailVerifiedAt" | "organizerName" | "avatarImageId">;
+
+/** Holds a sign-in that passed its first step and is waiting for the authenticator code. */
+export const TWO_FACTOR_COOKIE = "grove_2fa";
 
 export async function createSession(userId: string) {
   const token = generateToken();
@@ -25,6 +29,32 @@ export async function createSession(userId: string) {
     path: "/",
     expires: expiresAt,
   });
+}
+
+/**
+ * Call once someone has proved the first step (password, Google, or a reset link). Signs them in,
+ * unless two-step sign-in is on, in which case it starts a challenge and they must go to
+ * /login/verify to enter their code.
+ */
+export async function beginSignIn(userId: string): Promise<"signed_in" | "needs_code"> {
+  const db = getDb();
+  if (!(await isTwoFactorEnabled(db, userId))) {
+    await createSession(userId);
+    return "signed_in";
+  }
+  const { token, expiresAt } = await createLoginChallenge(db, userId);
+  (await cookies()).set(TWO_FACTOR_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    expires: expiresAt,
+  });
+  return "needs_code";
+}
+
+export function verifyPath(next: string) {
+  return `/login/verify${next ? `?next=${encodeURIComponent(next)}` : ""}`;
 }
 
 export async function destroySession() {
@@ -52,6 +82,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       name: users.name,
       emailVerifiedAt: users.emailVerifiedAt,
       organizerName: users.organizerName,
+      avatarImageId: users.avatarImageId,
       expiresAt: sessions.expiresAt,
     })
     .from(sessions)

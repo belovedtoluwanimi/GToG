@@ -1,7 +1,7 @@
 import { CalendarPlus, Info, LayoutDashboard, LifeBuoy, Search, ShieldCheck, Sparkles, Ticket, UserRound, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
 
-export type NavUser = { name: string; email: string; isOrganizer: boolean; isAdmin: boolean };
+export type NavUser = { name: string; email: string; isOrganizer: boolean; isAdmin: boolean; avatarUrl: string | null };
 export type NavItem = { href: string; label: string; icon: ReactNode; external?: boolean };
 export type NavSection = { title?: string; items: NavItem[] };
 

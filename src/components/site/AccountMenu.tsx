@@ -57,10 +57,11 @@ export function AccountMenu({ user, dark, supportEmail, logout }: { user: NavUse
         )}
       >
         <span
-          className={cn("flex size-7 items-center justify-center rounded-full text-xs font-semibold", dark ? "bg-zest-400 text-ink-900" : "bg-grove-700 text-ivory-50")}
+          className={cn("flex size-7 items-center justify-center overflow-hidden rounded-full text-xs font-semibold", dark ? "bg-zest-400 text-ink-900" : "bg-grove-700 text-ivory-50")}
           aria-hidden
         >
-          {initials(user.name)}
+          {/* eslint-disable-next-line @next/next/no-img-element -- small avatar from our own API */}
+          {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="size-full object-cover" /> : initials(user.name)}
         </span>
         <span className="max-w-[8rem] truncate">{firstName}</span>
         <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />

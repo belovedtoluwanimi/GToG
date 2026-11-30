@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/lib/db";
 import { exchangeCodeForProfile, googleEnabled } from "@/lib/google";
 import { signInWithGoogle } from "@/lib/services/users";
-import { clientIp, createSession } from "@/lib/auth/session";
+import { beginSignIn, clientIp, verifyPath } from "@/lib/auth/session";
 import { rateLimit } from "@/lib/rate-limit";
 import { flash } from "@/lib/flash";
 import { safeNext } from "@/lib/actions/state";
@@ -42,7 +42,9 @@ export async function GET(req: NextRequest) {
   try {
     const profile = await exchangeCodeForProfile(code, saved.verifier);
     const { user, created } = await signInWithGoogle(getDb(), profile);
-    await createSession(user.id);
+    if ((await beginSignIn(user.id)) === "needs_code") {
+      return NextResponse.redirect(new URL(verifyPath(safeNext(saved.next, "")), req.url));
+    }
     await flash(created ? `Welcome to Grove Ticket, ${user.name.split(" ")[0]}.` : `Signed in as ${user.email}.`);
   } catch (err) {
     if (err instanceof UserError) return fail("google_unverified");

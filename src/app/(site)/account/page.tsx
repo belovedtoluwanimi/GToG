@@ -6,13 +6,32 @@ import { logoutAction } from "@/lib/actions/auth";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { getDb } from "@/lib/db";
 import { getSignInMethods } from "@/lib/services/users";
+import QRCode from "qrcode";
+import { getTwoFactorState } from "@/lib/services/two-factor";
+import { formatSecret, otpauthUri } from "@/lib/auth/totp";
+import { AvatarUploader } from "@/components/account/AvatarUploader";
+import { TwoFactorSettings } from "@/components/account/TwoFactorSettings";
 
 export const metadata: Metadata = { title: "Account", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
 export default async function AccountPage() {
   const user = await requireUser();
-  const methods = await getSignInMethods(getDb(), user.id);
+  const db = getDb();
+  const [methods, twoFactor] = await Promise.all([getSignInMethods(db, user.id), getTwoFactorState(db, user.id)]);
+  const twoFactorProps = twoFactor.enabledAt
+    ? {
+        status: "on" as const,
+        since: twoFactor.enabledAt.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" }),
+        recoveryCodesLeft: twoFactor.recoveryCodesLeft,
+      }
+    : twoFactor.pendingSecret
+      ? {
+          status: "setup" as const,
+          qr: await QRCode.toDataURL(otpauthUri(twoFactor.pendingSecret, user.email), { width: 384, margin: 1, errorCorrectionLevel: "M" }),
+          secret: formatSecret(twoFactor.pendingSecret),
+        }
+      : { status: "off" as const };
   return (
     <div className="container-page max-w-3xl py-10 md:py-14">
       <h1 className="text-4xl font-semibold tracking-tight">Account</h1>
@@ -33,6 +52,9 @@ export default async function AccountPage() {
               <ResendVerification />
             </div>
           )}
+        </Section>
+        <Section title="Profile picture">
+          <AvatarUploader name={user.name} imageId={user.avatarImageId} />
         </Section>
         <Section title="Profile">
           <ProfileForm name={user.name} organizerName={user.organizerName} />
@@ -60,6 +82,9 @@ export default async function AccountPage() {
               </ButtonLink>
             </div>
           )}
+        </Section>
+        <Section title="Two-step sign-in">
+          <TwoFactorSettings {...twoFactorProps} />
         </Section>
         <Section title="Session">
           <form action={logoutAction}>

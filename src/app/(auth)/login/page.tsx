@@ -13,6 +13,7 @@ const ERRORS: Record<string, string> = {
   google_failed: "We couldn't sign you in with Google. Please try again.",
   google_unverified: "Your Google account's email isn't verified, so it can't be used to sign in.",
   rate_limited: "Too many sign-in attempts. Wait a few minutes and try again.",
+  two_factor_expired: "Your sign-in timed out before the code was entered. Sign in again.",
 };
 
 export const metadata: Metadata = { title: "Sign in", robots: { index: false } };

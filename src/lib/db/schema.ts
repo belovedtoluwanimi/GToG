@@ -4,6 +4,7 @@ import {
   check,
   customType,
   index,
+  type AnyPgColumn,
   integer,
   pgEnum,
   pgTable,
@@ -50,6 +51,15 @@ export const users = pgTable(
     emailVerifiedAt: ts("email_verified_at"),
     /** Set when the user activates organizer tools. Shown publicly on their events. */
     organizerName: text("organizer_name"),
+    /** Profile picture (a square image in the images table). */
+    avatarImageId: uuid("avatar_image_id").references((): AnyPgColumn => images.id, { onDelete: "set null" }),
+    /** Base32 secret for the authenticator app. Set only once two-step sign-in is switched on. */
+    totpSecret: text("totp_secret"),
+    /** Secret shown during setup, before the user has proved their app works. */
+    totpPendingSecret: text("totp_pending_secret"),
+    totpEnabledAt: ts("totp_enabled_at"),
+    /** Last 30-second step accepted, so a code can't be replayed. */
+    totpLastStep: integer("totp_last_step"),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
@@ -100,6 +110,36 @@ export const authTokens = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("auth_tokens_user_idx").on(t.userId)],
+);
+
+/** One-time backup codes for two-step sign-in (SHA-256 hashes). */
+export const recoveryCodes = pgTable(
+  "recovery_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull(),
+    usedAt: ts("used_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("recovery_codes_user_idx").on(t.userId)],
+);
+
+/** A sign-in that passed its first step (password, Google or reset link) and now needs the app code. */
+export const loginChallenges = pgTable(
+  "login_challenges",
+  {
+    /** SHA-256 of the token in the grove_2fa cookie. */
+    id: text("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("login_challenges_user_idx").on(t.userId)],
 );
 
 export const rateLimitHits = pgTable(

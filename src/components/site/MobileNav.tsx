@@ -57,8 +57,9 @@ export function MobileNav({ dark, user, organizerHref, supportEmail, logout }: P
           {user ? (
             <>
               <div className="mb-2 flex items-center gap-3 border-b border-ivory-300 px-3 pb-4">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-grove-700 text-sm font-semibold text-ivory-50" aria-hidden>
-                  {initials(user.name)}
+                <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-grove-700 text-sm font-semibold text-ivory-50" aria-hidden>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- small avatar from our own API */}
+                  {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="size-full object-cover" /> : initials(user.name)}
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{user.name}</span>
