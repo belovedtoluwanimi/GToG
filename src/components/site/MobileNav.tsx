@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Info, LogOut, Menu, Search, Sparkles, X } from "lucide-react";
+import { InstallApp } from "@/components/pwa/InstallApp";
 import { cn } from "@/lib/cn";
 import { buttonClass } from "@/components/ui/Button";
 import { accountSections, initials, type NavUser } from "./account-nav";
@@ -83,6 +84,9 @@ export function MobileNav({ dark, user, organizerHref, supportEmail, logout }: P
                     )}
                   </div>
                 ))}
+                <div className="border-b border-ivory-300 py-2 empty:hidden">
+                  <InstallApp className={cn(link, "w-full text-grove-700")} />
+                </div>
               </nav>
               <form action={logout} className="mt-6">
                 <button type="submit" className={buttonClass("secondary", "lg", "w-full text-danger-700")}>
@@ -102,6 +106,7 @@ export function MobileNav({ dark, user, organizerHref, supportEmail, logout }: P
                 <Link href="/about" className={link}>
                   <Info className="size-4 text-ink-500" aria-hidden /> About us
                 </Link>
+                <InstallApp className={cn(link, "w-full text-grove-700")} />
               </nav>
               <div className="mt-6 grid gap-2">
                 <Link href="/signup" className={buttonClass("primary", "lg", "w-full")}>Create account</Link>

@@ -13,6 +13,7 @@ import { buttonClass } from "@/components/ui/Button";
 import { formatDate, formatTimeRange } from "@/lib/dates";
 import { priceRange } from "@/lib/money";
 import { appUrl, paymentsEnabled } from "@/lib/config";
+import { ShareEvent } from "@/components/events/ShareEvent";
 
 export const dynamic = "force-dynamic";
 
@@ -128,6 +129,17 @@ export default async function EventPage({ params }: PageProps<"/events/[slug]">)
           <p className="mt-3 text-ink-500">
             Hosted by <span className="font-medium text-ink-900">{organizerName}</span>
           </p>
+          {event.status === "published" && !ended ? (
+            <div className="mt-5">
+              <ShareEvent
+                compact
+                slug={event.slug}
+                url={`${appUrl()}/events/${event.slug}`}
+                title={event.title}
+                text={`${event.title}, ${formatDate(event.startsAt, event.timezone)}. Get your tickets on Grove Ticket:`}
+              />
+            </div>
+          ) : null}
           {event.summary ? <p className="mt-6 text-lg leading-relaxed text-ink-700">{event.summary}</p> : null}
 
           <dl className="mt-8 grid gap-px overflow-hidden rounded-lg border border-ivory-300 bg-ivory-300 sm:grid-cols-2">
@@ -139,7 +151,9 @@ export default async function EventPage({ params }: PageProps<"/events/[slug]">)
             </InfoBlock>
             {event.format === "online" ? (
               <InfoBlock icon={<Wifi className="size-5" />} label="Location" wide>
-                Online. The joining link appears on your ticket.
+                {event.onlineVenue === "room"
+                  ? "Online, in a Grove room. You join from your ticket, on one device."
+                  : "Online. You join from your ticket."}
               </InfoBlock>
             ) : (
               <InfoBlock icon={<MapPin className="size-5" />} label="Venue" wide>

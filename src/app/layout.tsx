@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Inter, Outfit, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/Toaster";
+import { AppShell } from "@/components/pwa/AppShell";
 import { appUrl, SITE_DESCRIPTION, SITE_NAME } from "@/lib/config";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
@@ -17,6 +18,9 @@ export const metadata: Metadata = {
   openGraph: { type: "website", siteName: SITE_NAME, title: SITE_NAME, description: SITE_DESCRIPTION },
   twitter: { card: "summary_large_image", title: SITE_NAME, description: SITE_DESCRIPTION },
   alternates: { canonical: "/" },
+  // Installed on an iPhone Home Screen: open full screen, named "Grove Ticket".
+  appleWebApp: { capable: true, title: SITE_NAME, statusBarStyle: "default" },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
@@ -40,6 +44,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <Suspense>
           <Toaster />
         </Suspense>
+        <AppShell />
       </body>
     </html>
   );

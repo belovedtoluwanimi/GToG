@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/brand/Logo";
+import { InstallApp } from "@/components/pwa/InstallApp";
 
 export function SiteFooter() {
   return (
@@ -10,6 +11,7 @@ export function SiteFooter() {
           <p className="text-sm leading-relaxed text-ink-300">
             Ticketing from the Grove Connect family. Verified payments, one QR code per guest, and check-in that takes a second.
           </p>
+          <InstallApp className="inline-flex items-center gap-2 rounded-md border border-white/15 px-3 py-2 text-sm font-medium text-ivory-100 hover:border-white/30 hover:bg-white/5" />
         </div>
         <FooterCol title="Attend" links={[["Discover events", "/events"], ["My tickets", "/tickets"], ["About us", "/about"], ["Create account", "/signup"]]} />
         <FooterCol title="Organize" links={[["Why Grove Ticket", "/organize"], ["Organizer dashboard", "/organizer"], ["Create an event", "/organizer/events/new"]]} />

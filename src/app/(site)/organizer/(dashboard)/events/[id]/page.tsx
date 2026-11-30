@@ -13,7 +13,9 @@ import { Stat } from "@/components/ui/Card";
 import { ButtonLink } from "@/components/ui/Button";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { paymentsEnabled, roomsEnabled } from "@/lib/config";
+import { appUrl, paymentsEnabled, roomsEnabled } from "@/lib/config";
+import QRCode from "qrcode";
+import { ShareEvent } from "@/components/events/ShareEvent";
 import { getPayoutAccount } from "@/lib/services/users";
 
 export const metadata: Metadata = { title: "Manage event", robots: { index: false } };
@@ -27,6 +29,9 @@ export default async function EventOverviewPage({ params }: PageProps<"/organize
   const ended = event.endsAt <= new Date();
   const hasPaid = r.types.some((t) => t.price > 0 && !t.hidden);
   const canDelete = (await countSettledOrders(getDb(), event.id)) === 0;
+  const shareable = event.status === "published" && !ended;
+  const publicUrl = `${appUrl()}/events/${event.slug}`;
+  const qr = shareable ? await QRCode.toDataURL(publicUrl, { width: 1024, margin: 2, errorCorrectionLevel: "M", color: { dark: "#0E1311", light: "#FFFFFF" } }) : null;
 
   return (
     <>
@@ -83,6 +88,27 @@ export default async function EventOverviewPage({ params }: PageProps<"/organize
               <ButtonLink href={`/organizer/events/${event.id}/room`} icon={<Video className="size-4" />}>
                 Open host room
               </ButtonLink>
+            </div>
+          </section>
+        ) : null}
+
+        {shareable ? (
+          <section className="mb-8 rounded-lg border border-ivory-300 bg-ivory-50 p-5 sm:p-6" aria-labelledby="share-heading">
+            <h2 id="share-heading" className="font-semibold">
+              Share your event
+            </h2>
+            <p className="mt-1 text-sm text-ink-500">
+              Send your event page to friends, groups and followers. <strong>Instagram</strong> makes a story image of your event (with a QR code)
+              and copies the link for a Link sticker or your bio.
+            </p>
+            <div className="mt-4">
+              <ShareEvent
+                url={publicUrl}
+                title={event.title}
+                text={`${event.title}, ${formatDateTime(event.startsAt, event.timezone)}. Get your tickets on Grove Ticket:`}
+                qrDataUrl={qr ?? undefined}
+                slug={event.slug}
+              />
             </div>
           </section>
         ) : null}
