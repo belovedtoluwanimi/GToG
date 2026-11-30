@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlertTriangle, Globe, EyeOff, Trash2, ScanLine, Users } from "lucide-react";
+import { AlertTriangle, Globe, EyeOff, Trash2, ScanLine, Users, Video } from "lucide-react";
 import { getDb } from "@/lib/db";
 import { requireOrganizer } from "@/lib/auth/session";
 import { countSettledOrders, getEventReport } from "@/lib/services/events";
 import { orNotFound } from "@/lib/organizer-page";
-import { publishEventAction, unpublishEventAction, deleteEventAction } from "@/lib/actions/organizer";
+import { publishEventAction, unpublishEventAction, deleteEventAction, reopenRoomAction } from "@/lib/actions/organizer";
 import { formatDateTime, relativeTime } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { EventHeader } from "@/components/organizer/EventHeader";
@@ -13,7 +13,7 @@ import { Stat } from "@/components/ui/Card";
 import { ButtonLink } from "@/components/ui/Button";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { paymentsEnabled } from "@/lib/config";
+import { paymentsEnabled, roomsEnabled } from "@/lib/config";
 import { getPayoutAccount } from "@/lib/services/users";
 
 export const metadata: Metadata = { title: "Manage event", robots: { index: false } };
@@ -40,7 +40,8 @@ export default async function EventOverviewPage({ params }: PageProps<"/organize
             <ul className="mt-3 space-y-1.5 text-sm">
               <Check ok={r.types.some((t) => !t.hidden)}>At least one visible ticket type</Check>
               <Check ok={!ended}>Event hasn&apos;t ended</Check>
-              {event.format === "online" ? <Check ok={Boolean(event.onlineUrl)}>Joining link added</Check> : null}
+              {event.format === "online" && event.onlineVenue === "link" ? <Check ok={Boolean(event.onlineUrl)}>Joining link added</Check> : null}
+              {event.format === "online" && event.onlineVenue === "room" ? <Check ok={roomsEnabled()}>Grove rooms are available on this deployment</Check> : null}
               {hasPaid ? <Check ok={paymentsEnabled()}>Online payments are configured for this deployment</Check> : null}
               {hasPaid ? <Check ok={Boolean(payout?.subaccountCode)}>Payout account connected</Check> : null}
             </ul>
@@ -53,6 +54,34 @@ export default async function EventOverviewPage({ params }: PageProps<"/organize
               </form>
               <ButtonLink href={`/organizer/events/${event.id}/edit`} variant="secondary">
                 Edit details & tickets
+              </ButtonLink>
+            </div>
+          </section>
+        ) : null}
+
+        {event.format === "online" && event.onlineVenue === "room" && !ended ? (
+          <section className="mb-8 flex flex-wrap items-center gap-4 rounded-lg border border-ivory-300 bg-ivory-50 p-5 sm:p-6" aria-labelledby="room-heading">
+            <div className="min-w-0 flex-1">
+              <h2 id="room-heading" className="font-semibold">
+                Grove room · {event.roomStyle === "webinar" ? "Webinar" : "Meeting"}
+              </h2>
+              <p className="mt-1 text-sm text-ink-500">
+                {event.roomClosedAt
+                  ? "You ended the room. Attendees can't enter until you reopen it."
+                  : "Open it any time to set up. Ticket holders can enter from an hour before the start."}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {event.roomClosedAt ? (
+                <form action={reopenRoomAction}>
+                  <input type="hidden" name="eventId" value={event.id} />
+                  <SubmitButton variant="secondary" pendingLabel="Reopening…">
+                    Reopen room
+                  </SubmitButton>
+                </form>
+              ) : null}
+              <ButtonLink href={`/organizer/events/${event.id}/room`} icon={<Video className="size-4" />}>
+                Open host room
               </ButtonLink>
             </div>
           </section>

@@ -132,11 +132,15 @@ function AccessCells({ eventId, ticketId, holder, void: isVoid, timezone, access
   return (
     <>
       <td className="px-4 py-3 text-xs text-ink-600">
-        {session?.live ? (
+        {session ? (
           <>
-            <Badge tone="live" dot>
-              Active
-            </Badge>
+            {session.live ? (
+              <Badge tone="live" dot>
+                Active
+              </Badge>
+            ) : (
+              <p className="font-medium text-ink-700">Locked to device</p>
+            )}
             <p className="mt-1">
               {session.device ?? "Unknown device"} · seen {time(session.lastSeen)}
             </p>
@@ -151,10 +155,10 @@ function AccessCells({ eventId, ticketId, holder, void: isVoid, timezone, access
         <div className="flex justify-end gap-2">
           {session && !isVoid ? (
             <ConfirmDialog
-              trigger={{ label: "End session", icon: <LogOut className="size-4" aria-hidden />, className: "h-8 px-2.5 text-xs" }}
-              title={`End ${holder}'s session?`}
-              description="Their device loses access to this event in Grove Ticket. They can join again from their ticket. It can't disconnect them from a meeting they're already in."
-              confirmLabel="End session"
+              trigger={{ label: "Reset device", icon: <LogOut className="size-4" aria-hidden />, className: "h-8 px-2.5 text-xs" }}
+              title={`Reset ${holder}'s device?`}
+              description="Their ticket is released from the device it's locked to, so they can join from a different one (for example after losing their phone). The first device they join from next becomes the locked one. It can't disconnect them from a meeting they're already in."
+              confirmLabel="Reset device"
               action={endAccessSessionAction}
               hiddenFields={fields}
             />
@@ -189,8 +193,8 @@ const ACTIVITY: Record<AccessActivity["type"], (detail: string | null) => string
   access_granted: () => "Joined",
   session_created: () => "Started a session",
   session_expired: () => "Session expired",
-  session_revoked: (d) => (d === "by_organizer" ? "Session ended by organizer" : d === "replaced" ? "Session moved to another device" : "Session ended"),
-  multiple_session_detected: (d) => (d === "blocked" ? "Tried to join from a second device" : "Continued on a second device"),
+  session_revoked: (d) => (d === "by_organizer" ? "Device reset by organizer" : d === "replaced" ? "Session moved to another device" : "Session ended"),
+  multiple_session_detected: (d) => (d === "blocked" ? "Blocked: tried to join from a second device" : "Continued on a second device"),
   access_denied: (d) =>
     d === "not_owner" ? "Another account tried to use this ticket" : d === "signed_out" ? "Refused: signed out" : `Refused${d ? ` (${d.replace(/_/g, " ")})` : ""}`,
   access_revoked: () => "Access revoked by organizer",

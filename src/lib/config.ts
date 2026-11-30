@@ -33,6 +33,14 @@ export function paymentsEnabled(): boolean {
 }
 
 /**
+ * Grove rooms (built-in video for online events) run on LiveKit. All three are needed:
+ * LIVEKIT_URL (wss://…), LIVEKIT_API_KEY and LIVEKIT_API_SECRET.
+ */
+export function roomsEnabled(): boolean {
+  return Boolean(process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KEY && process.env.LIVEKIT_API_SECRET);
+}
+
+/**
  * Which email provider is configured: Resend (RESEND_API_KEY + EMAIL_FROM) wins;
  * otherwise SMTP (SMTP_USER + SMTP_PASS, Gmail by default). Null when neither is set.
  */

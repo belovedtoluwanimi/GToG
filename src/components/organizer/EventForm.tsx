@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useId, useState } from "react";
-import { MapPin, Wifi } from "lucide-react";
+import { Link2, MapPin, MonitorPlay, Presentation, Users, Wifi } from "lucide-react";
 import { Field, FormMessage, Input, Select, Textarea } from "@/components/ui/Field";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { toast } from "@/components/ui/Toaster";
@@ -22,6 +22,8 @@ export type EventFormDefaults = {
   address: string;
   city: string;
   country: string;
+  onlineVenue: "room" | "link";
+  roomStyle: "webinar" | "meeting";
   onlineUrl: string;
   startsAt: string;
   endsAt: string;
@@ -35,15 +37,19 @@ export function EventForm({
   defaults,
   submitLabel,
   currencyLocked,
+  roomsAvailable = false,
 }: {
   action: (prev: FormState, fd: FormData) => Promise<FormState>;
   defaults: EventFormDefaults;
   submitLabel: string;
   currencyLocked?: boolean;
+  /** Whether Grove rooms (built-in video) can be chosen on this deployment. */
+  roomsAvailable?: boolean;
 }) {
   const [state, formAction] = useActionState(action, {});
   const v = { ...defaults, ...(state.values ?? {}) } as EventFormDefaults;
   const [format, setFormat] = useState<EventFormDefaults["format"]>(defaults.format);
+  const [venue, setVenue] = useState<EventFormDefaults["onlineVenue"]>(roomsAvailable ? defaults.onlineVenue : "link");
   const e = state.fieldErrors ?? {};
 
   useEffect(() => {
@@ -144,14 +150,48 @@ export function EventForm({
             </div>
           </>
         ) : (
-          <Field
-            label="Joining link"
-            error={e.onlineUrl}
-            hint="Zoom, Google Meet, YouTube Live… Needed before you publish. Ticket holders join through their ticket, which marks them as attended, and are emailed if you change it."
-            optional
-          >
-            {(p) => <Input {...p} type="url" name="onlineUrl" defaultValue={v.onlineUrl} placeholder="https://" inputMode="url" />}
-          </Field>
+          <>
+            <ChoiceGroup
+              label="Where it happens"
+              name="onlineVenue"
+              value={venue}
+              onChange={setVenue}
+              error={e.onlineVenue}
+              options={[
+                {
+                  value: "room",
+                  label: "Grove room",
+                  icon: MonitorPlay,
+                  hint: roomsAvailable
+                    ? "Video inside Grove Ticket. Only ticket holders get in, one device per ticket, and nothing to share or forward."
+                    : "Not available on this deployment yet.",
+                  disabled: !roomsAvailable,
+                },
+                { value: "link", label: "External link", icon: Link2, hint: "Zoom, Google Meet, YouTube Live… Once someone has the link, they can pass it on." },
+              ]}
+            />
+            {venue === "room" ? (
+              <ChoiceGroup
+                label="Room style"
+                name="roomStyle"
+                value={v.roomStyle}
+                error={e.roomStyle}
+                options={[
+                  { value: "webinar", label: "Webinar", icon: Presentation, hint: "You (and anyone you invite to speak) present. Attendees watch, chat and raise a hand." },
+                  { value: "meeting", label: "Meeting", icon: Users, hint: "Everyone can turn on their camera and microphone. Best for small groups." },
+                ]}
+              />
+            ) : (
+              <Field
+                label="Joining link"
+                error={e.onlineUrl}
+                hint="Needed before you publish. Ticket holders join through their ticket, which marks them as attended, and are emailed if you change it."
+                optional
+              >
+                {(p) => <Input {...p} type="url" name="onlineUrl" defaultValue={v.onlineUrl} placeholder="https://" inputMode="url" />}
+              </Field>
+            )}
+          </>
         )}
       </Fieldset>
 
@@ -189,5 +229,67 @@ function Fieldset({ title, description, children }: { title: string; description
       </div>
       <div className="min-w-0 space-y-5">{children}</div>
     </section>
+  );
+}
+
+type Choice<T extends string> = { value: T; label: string; icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>; hint: string; disabled?: boolean };
+
+/** Card-style radio group. Controlled when `onChange` is given, otherwise keeps its own state. */
+function ChoiceGroup<T extends string>({
+  label,
+  name,
+  value,
+  onChange,
+  options,
+  error,
+}: {
+  label: string;
+  name: string;
+  value: T;
+  onChange?: (v: T) => void;
+  options: Choice<T>[];
+  error?: string;
+}) {
+  const [own, setOwn] = useState<T>(value);
+  const current = onChange ? value : own;
+  const labelId = useId();
+  return (
+    <div>
+      <p id={labelId} className="text-sm font-medium text-ink-800">
+        {label}
+      </p>
+      <div role="radiogroup" aria-labelledby={labelId} className="mt-2 grid gap-2 sm:grid-cols-2">
+        {options.map(({ value: optionValue, label: optionLabel, icon: Icon, hint, disabled }) => (
+          <label
+            key={optionValue}
+            className={cn(
+              "flex gap-3 rounded-md border px-3.5 py-3 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-grove-500",
+              disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+              current === optionValue ? "border-grove-600 bg-grove-50" : "border-ivory-400 bg-ivory-50 hover:border-ink-300",
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={optionValue}
+              checked={current === optionValue}
+              disabled={disabled}
+              onChange={() => (onChange ? onChange(optionValue) : setOwn(optionValue))}
+              className="sr-only"
+            />
+            <Icon className={cn("mt-0.5 size-4 shrink-0", current === optionValue ? "text-grove-700" : "text-ink-500")} aria-hidden />
+            <span>
+              <span className={cn("block font-medium", current === optionValue ? "text-grove-800" : "text-ink-800")}>{optionLabel}</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-ink-500">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {error ? (
+        <p className="mt-1.5 text-[0.8125rem] text-danger-600" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }

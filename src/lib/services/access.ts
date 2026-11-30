@@ -11,18 +11,20 @@ import { getOwnedEvent } from "./events";
  * A ticket is the permanent entitlement; it is never a credential on its own. To reach an online event,
  * the request must come from the ticket owner's signed-in session (lib/auth/session.ts), the ticket and
  * its order must be valid, and the event must be inside its access window. Then the holder gets an
- * access session bound to that sign-in session (one device), and only then does the server release the
+ * access session locked to this device (lib/auth/device.ts), and only then does the server release the
  * joining link, in a no-store redirect.
  *
- * One open access session per ticket (enforced by a partial unique index). The same device can always
- * rejoin (refresh, reconnect, browser restart: the sign-in cookie persists). A different device is asked
- * to confirm before it takes over a session that is still in use; one idle for SESSION_IDLE_MS, signed out
- * or expired is replaced without asking. IP addresses play no part.
+ * One device per ticket for the whole event. The first device to join holds the ticket until the event
+ * ends (a partial unique index allows one open access session per ticket). That device can always rejoin
+ * (refresh, reconnect, browser restart, even signing out and back in: the device cookie persists). Every
+ * other device is refused, however long the first one has been quiet. The holder cannot move the ticket
+ * themselves; only the organizer can release it ("Reset device"), or revoke the ticket. IP addresses play
+ * no part.
  */
 
 /** The lobby opens, and joining is allowed, this long before the start. Joining also records attendance. */
 export const ACCESS_OPENS_BEFORE_MS = 60 * 60_000;
-/** A session not seen for this long no longer blocks another device. The lobby pings every minute. */
+/** Organizer view only: a device seen within this long counts as "connected now". The lobby pings every minute. Never releases a ticket. */
 export const SESSION_IDLE_MS = 15 * 60_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,10 +38,12 @@ export type LobbyState =
   | { kind: "active_elsewhere"; device: string | null; lastSeen: Date; endedHere: string | null };
 
 export type JoinResult =
-  | { ok: true; url: string; checkedIn: boolean; resumed: boolean }
+  /** `url`: the external joining link, or null for a Grove room (the caller sends the holder to /tickets/<id>/room). */
+  | { ok: true; venue: "room" | "link"; url: string | null; checkedIn: boolean; resumed: boolean }
   | { ok: false; reason: AccessDenial | "active_elsewhere" };
 
-type Ctx = { userId: string; authSessionId: string | null; ticketId: string; now?: Date };
+/** `deviceKey`: SHA-256 of this browser's device cookie (getDeviceKey); null if it has none yet. */
+type Ctx = { userId: string; authSessionId: string | null; deviceKey: string | null; ticketId: string; now?: Date };
 type AccessSession = typeof eventAccessSessions.$inferSelect;
 
 export function accessOpensAt(event: Pick<Event, "startsAt">): Date {
@@ -56,7 +60,15 @@ async function loadTicket(db: DbOrTx, ticketId: string) {
   const [row] = await db
     .select({
       ticket: tickets,
-      event: { id: events.id, format: events.format, startsAt: events.startsAt, endsAt: events.endsAt, onlineUrl: events.onlineUrl },
+      event: {
+        id: events.id,
+        format: events.format,
+        startsAt: events.startsAt,
+        endsAt: events.endsAt,
+        onlineVenue: events.onlineVenue,
+        roomStyle: events.roomStyle,
+        onlineUrl: events.onlineUrl,
+      },
       orderStatus: orders.status,
     })
     .from(tickets)
@@ -77,7 +89,7 @@ function denialFor(row: LoadedTicket | null, userId: string, now: Date): AccessD
   if (row.ticket.status !== "valid") return "void";
   if (now.getTime() >= row.event.endsAt.getTime()) return "ended";
   if (now.getTime() < accessOpensAt(row.event).getTime()) return "not_open";
-  if (!row.event.onlineUrl) return "no_link";
+  if (row.event.onlineVenue === "link" && !row.event.onlineUrl) return "no_link";
   return null;
 }
 
@@ -100,26 +112,28 @@ async function openSession(db: DbOrTx, ticketId: string) {
   return row ?? null;
 }
 
-/** Still holding the ticket: signed in, before the event's end and seen recently. */
-function isLive(s: AccessSession, now: Date) {
-  return (
-    s.authSessionId !== null &&
-    s.expiresAt.getTime() > now.getTime() &&
-    s.lastActivityAt.getTime() > now.getTime() - SESSION_IDLE_MS
-  );
+/** Still holding the ticket: an open session lasts until the event's end, whether or not it's active. */
+function isHeld(s: AccessSession, now: Date) {
+  return s.expiresAt.getTime() > now.getTime();
 }
 
-function isMine(s: AccessSession, authSessionId: string | null, now: Date) {
-  return authSessionId !== null && s.authSessionId === authSessionId && s.expiresAt.getTime() > now.getTime();
+/**
+ * Whether the session belongs to this device. Sessions opened before device locking existed have no
+ * device key; those fall back to the sign-in session that opened them.
+ */
+function isMine(s: AccessSession, ctx: Pick<Ctx, "userId" | "authSessionId" | "deviceKey">, now: Date) {
+  if (s.userId !== ctx.userId || !isHeld(s, now)) return false;
+  if (s.deviceKey) return ctx.deviceKey !== null && s.deviceKey === ctx.deviceKey;
+  return ctx.authSessionId !== null && s.authSessionId === ctx.authSessionId;
 }
 
-/** Why this device's most recent session for the ticket ended, if it did (e.g. "replaced", "revoked"). */
-async function lastEndedHere(db: DbOrTx, ticketId: string, authSessionId: string | null) {
-  if (!authSessionId) return null;
+/** Why this device's most recent session for the ticket ended, if it did (e.g. "revoked"). */
+async function lastEndedHere(db: DbOrTx, ticketId: string, deviceKey: string | null) {
+  if (!deviceKey) return null;
   const [row] = await db
     .select({ endReason: eventAccessSessions.endReason })
     .from(eventAccessSessions)
-    .where(and(eq(eventAccessSessions.ticketId, ticketId), eq(eventAccessSessions.authSessionId, authSessionId)))
+    .where(and(eq(eventAccessSessions.ticketId, ticketId), eq(eventAccessSessions.deviceKey, deviceKey)))
     .orderBy(desc(eventAccessSessions.createdAt))
     .limit(1);
   return row?.endReason ?? null;
@@ -153,28 +167,20 @@ export async function getLobbyState(db: DbOrTx, ctx: Ctx): Promise<LobbyState> {
   const denial = denialFor(row, ctx.userId, now);
   if (denial) return { kind: "denied", reason: denial };
   const open = await openSession(db, ctx.ticketId);
-  if (open && isMine(open, ctx.authSessionId, now)) return { kind: "active_here", since: open.createdAt };
-  const endedHere = await lastEndedHere(db, ctx.ticketId, ctx.authSessionId);
-  if (open && isLive(open, now)) return { kind: "active_elsewhere", device: open.device, lastSeen: open.lastActivityAt, endedHere };
+  if (open && isMine(open, ctx, now)) return { kind: "active_here", since: open.createdAt };
+  const endedHere = await lastEndedHere(db, ctx.ticketId, ctx.deviceKey);
+  if (open && isHeld(open, now)) return { kind: "active_elsewhere", device: open.device, lastSeen: open.lastActivityAt, endedHere };
   return { kind: "ready", endedHere };
 }
 
 /** The lobby's heartbeat: keeps this device's session fresh and reports the current state. */
 export async function touchAccess(db: DbOrTx, ctx: Ctx): Promise<LobbyState> {
   const now = ctx.now ?? new Date();
-  if (ctx.authSessionId && UUID.test(ctx.ticketId)) {
-    await db
-      .update(eventAccessSessions)
-      .set({ lastActivityAt: now })
-      .where(
-        and(
-          eq(eventAccessSessions.ticketId, ctx.ticketId),
-          eq(eventAccessSessions.userId, ctx.userId),
-          eq(eventAccessSessions.authSessionId, ctx.authSessionId),
-          isNull(eventAccessSessions.endedAt),
-          gt(eventAccessSessions.expiresAt, now),
-        ),
-      );
+  if (UUID.test(ctx.ticketId)) {
+    const open = await openSession(db, ctx.ticketId);
+    if (open && isMine(open, ctx, now)) {
+      await db.update(eventAccessSessions).set({ lastActivityAt: now }).where(eq(eventAccessSessions.id, open.id));
+    }
   }
   return getLobbyState(db, { ...ctx, now });
 }
@@ -183,10 +189,7 @@ export async function touchAccess(db: DbOrTx, ctx: Ctx): Promise<LobbyState> {
  * The only way to the joining link. Re-validates everything inside a transaction that locks the
  * ticket, so two devices racing can't both end up holding it.
  */
-export async function joinEvent(
-  db: Database,
-  ctx: Ctx & { takeover?: boolean; device?: string | null },
-): Promise<JoinResult> {
+export async function joinEvent(db: Database, ctx: Ctx & { device?: string | null }): Promise<JoinResult> {
   const now = ctx.now ?? new Date();
   return db.transaction(async (tx) => {
     const row = await loadTicket(tx, ctx.ticketId);
@@ -215,28 +218,34 @@ export async function joinEvent(
     }
     const open = await openSession(tx, ticket.id);
     let resumed = false;
-    if (open && isMine(open, ctx.authSessionId, now)) {
-      await tx.update(eventAccessSessions).set({ lastActivityAt: now }).where(eq(eventAccessSessions.id, open.id));
+    if (open && isMine(open, ctx, now)) {
+      // Same device: keep the session, and follow it to a new sign-in if the holder signed out and back in.
+      await tx
+        .update(eventAccessSessions)
+        .set({ lastActivityAt: now, authSessionId: ctx.authSessionId, deviceKey: open.deviceKey ?? ctx.deviceKey })
+        .where(eq(eventAccessSessions.id, open.id));
       resumed = true;
     } else {
-      if (open && isLive(open, now)) {
-        if (!ctx.takeover) {
-          await log(tx, { ...base, type: "multiple_session_detected", detail: "blocked" }, now);
-          return { ok: false, reason: "active_elsewhere" };
-        }
-        await endSession(tx, open.id, "replaced", now);
-        await log(tx, { ...base, type: "multiple_session_detected", detail: "continued_on_new_device" }, now);
-        await log(tx, { ...base, type: "session_revoked", detail: "replaced" }, now);
-      } else if (open) {
-        const reason = open.authSessionId === null ? "signed_out" : "expired";
-        await endSession(tx, open.id, reason, now);
-        await log(tx, { ...base, type: "session_expired", detail: reason }, now);
+      if (open && isHeld(open, now)) {
+        // Another device holds this ticket for the rest of the event. Only the organizer can release it.
+        await log(tx, { ...base, type: "multiple_session_detected", detail: "blocked" }, now);
+        return { ok: false, reason: "active_elsewhere" };
+      }
+      if (open) {
+        await endSession(tx, open.id, "expired", now);
+        await log(tx, { ...base, type: "session_expired", detail: "expired" }, now);
+      }
+      if (!ctx.deviceKey) {
+        // The join route always sets a device cookie first; without one this device can't be recognised again.
+        await log(tx, { ...base, type: "access_denied", detail: "no_device" }, now);
+        return { ok: false, reason: "signed_out" };
       }
       await tx.insert(eventAccessSessions).values({
         ticketId: ticket.id,
         eventId: event.id,
         userId: ctx.userId,
         authSessionId: ctx.authSessionId,
+        deviceKey: ctx.deviceKey,
         device: ctx.device ?? null,
         createdAt: now,
         lastActivityAt: now,
@@ -256,7 +265,8 @@ export async function joinEvent(
       checkedIn = res.length > 0;
     }
     await log(tx, { ...base, type: "access_granted", detail: resumed ? "resumed" : null }, now);
-    return { ok: true, url: event.onlineUrl!, checkedIn, resumed };
+    const venue = event.onlineVenue;
+    return { ok: true, venue, url: venue === "link" ? event.onlineUrl : null, checkedIn, resumed };
   });
 }
 
@@ -277,7 +287,7 @@ async function ownedOnlineTicket(db: DbOrTx, organizerId: string, eventId: strin
   return { event, ticket };
 }
 
-/** Signs a holder's device out of the event. They can join again (e.g. after a device mix-up). */
+/** Releases the ticket from the device holding it, so the holder can join from another one (lost phone, broken laptop). */
 export async function endAccessSession(db: DbOrTx, organizerId: string, eventId: string, ticketId: string, now = new Date()) {
   const { ticket } = await ownedOnlineTicket(db, organizerId, eventId, ticketId);
   const open = await openSession(db, ticket.id);
@@ -315,7 +325,6 @@ export async function getAccessOverview(db: DbOrTx, organizerId: string, eventId
       device: eventAccessSessions.device,
       createdAt: eventAccessSessions.createdAt,
       lastActivityAt: eventAccessSessions.lastActivityAt,
-      authSessionId: eventAccessSessions.authSessionId,
       expiresAt: eventAccessSessions.expiresAt,
     })
     .from(eventAccessSessions)
@@ -327,7 +336,7 @@ export async function getAccessOverview(db: DbOrTx, organizerId: string, eventId
         device: s.device,
         since: s.createdAt,
         lastSeen: s.lastActivityAt,
-        live: s.authSessionId !== null && s.expiresAt > now && s.lastActivityAt > idleCutoff,
+        live: s.expiresAt > now && s.lastActivityAt > idleCutoff,
       },
     ]),
   );

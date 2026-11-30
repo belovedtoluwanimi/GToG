@@ -44,6 +44,8 @@ export const eventInputSchema = z
     address: optionalText(200),
     city: optionalText(80),
     country: optionalText(80),
+    onlineVenue: z.enum(["room", "link"]).default("link"),
+    roomStyle: z.enum(["webinar", "meeting"]).default("webinar"),
     onlineUrl: z
       .string()
       .trim()

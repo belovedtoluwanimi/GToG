@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CalendarClock, ChevronLeft, ChevronRight, Laptop, MapPin, ShieldCheck, Sun, Video, Wifi } from "lucide-react";
 import { getDb } from "@/lib/db";
 import { getAuthSessionId, requireUser } from "@/lib/auth/session";
+import { getDeviceKey } from "@/lib/auth/device";
 import { getUserTicket, ticketQrSvg } from "@/lib/services/tickets";
 import { accessOpensAt, getLobbyState, lobbyKey, type LobbyState } from "@/lib/services/access";
 import { logoutAction } from "@/lib/actions/auth";
@@ -32,7 +33,7 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
   const state = ticket.status === "void" ? "void" : ended ? "ended" : online ? "join" : ticket.checkedInAt ? "used" : "valid";
   const qr = state === "valid" ? await ticketQrSvg(ticket.code) : null;
   const now = nowMs();
-  const lobby = state === "join" ? await getLobbyState(db, { userId: user.id, authSessionId: await getAuthSessionId(), ticketId: ticket.id, now: new Date(now) }) : null;
+  const lobby = state === "join" ? await getLobbyState(db, { userId: user.id, authSessionId: await getAuthSessionId(), deviceKey: await getDeviceKey(), ticketId: ticket.id, now: new Date(now) }) : null;
   const index = siblings.indexOf(ticket.id);
   const prev = index > 0 ? siblings[index - 1] : null;
   const next = index < siblings.length - 1 ? siblings[index + 1] : null;
@@ -140,7 +141,12 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
                     <span className="inline-flex items-center gap-1.5">
                       <Wifi className="size-3.5 shrink-0 text-ink-400" aria-hidden />
                       <span>
-                        Online{linkHost(event.onlineUrl) ? <span className="text-ink-500"> · via {linkHost(event.onlineUrl)}</span> : null}
+                        Online
+                        {event.onlineVenue === "room" ? (
+                          <span className="text-ink-500"> · Grove room</span>
+                        ) : linkHost(event.onlineUrl) ? (
+                          <span className="text-ink-500"> · via {linkHost(event.onlineUrl)}</span>
+                        ) : null}
                       </span>
                     </span>
                   ) : (
@@ -194,14 +200,13 @@ const JOIN_BUTTON =
   "inline-flex w-full items-center justify-center gap-2 rounded-md px-5 py-3.5 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove-500 focus-visible:ring-offset-2";
 
 /**
- * "Join event" is a POST: joining creates an access session and can take over another device, so it
- * must never happen on a prefetch, a link click from another site or a GET. Opens in a new tab so the
- * lobby (and its heartbeat) stays open here.
+ * "Join event" is a POST: joining locks the ticket to this device for the whole event, so it
+ * must never happen on a prefetch, a link click from another site or a GET. External links open in a new
+ * tab so the lobby (and its heartbeat) stays open here; a Grove room opens in this tab.
  */
-function JoinForm({ ticketId, label, takeover = false, tone = "primary" }: { ticketId: string; label: string; takeover?: boolean; tone?: "primary" | "secondary" }) {
+function JoinForm({ ticketId, label, newTab = true, tone = "primary" }: { ticketId: string; label: string; newTab?: boolean; tone?: "primary" | "secondary" }) {
   return (
-    <form method="post" action={`/tickets/${ticketId}/join`} target="_blank" className="mt-5">
-      {takeover ? <input type="hidden" name="takeover" value="1" /> : null}
+    <form method="post" action={`/tickets/${ticketId}/join`} target={newTab ? "_blank" : undefined} className="mt-5">
       <button
         type="submit"
         className={cn(
@@ -242,10 +247,11 @@ function Lobby({
 }: {
   ticketId: string;
   lobby: LobbyState;
-  event: { startsAt: Date; endsAt: Date; timezone: string };
+  event: { startsAt: Date; endsAt: Date; timezone: string; onlineVenue: "room" | "link" };
   serverNow: number;
   joinedLabel: string | null;
 }) {
+  const room = event.onlineVenue === "room";
   const opensAt = accessOpensAt(event).getTime();
   const startsAt = event.startsAt.getTime();
   const phase = serverNow >= startsAt ? "live" : serverNow >= opensAt ? "doors" : "upcoming";
@@ -301,14 +307,14 @@ function Lobby({
         <div className="mx-auto mt-4 flex size-16 items-center justify-center rounded-full bg-zest-300 text-ink-900">
           <Laptop className="size-7" aria-hidden />
         </div>
-        <p className="mt-4 font-display text-xl font-semibold">
-          {lobby.endedHere === "replaced" ? "You continued on another device" : "Already active on another device"}
-        </p>
+        <p className="mt-4 font-display text-xl font-semibold">Ticket in use on another device</p>
         <p className="mt-1.5 text-sm text-ink-500">
-          Your event session is open on {lobby.device ?? "another device"}, last active {formatTime(lobby.lastSeen, event.timezone)}.
+          This ticket was used to join on {lobby.device ?? "another device"}. Each ticket works on one device only, for the
+          whole event, so it can&apos;t be opened here.
         </p>
-        <JoinForm ticketId={ticketId} label="Continue on this device" takeover />
-        <p className="mt-3 text-xs leading-relaxed text-ink-500">Each ticket admits one person at a time. The other device will lose access to this event.</p>
+        <p className="mt-3 text-xs leading-relaxed text-ink-500">
+          If that was you and you can no longer use that device, contact the organizer to reset your ticket.
+        </p>
       </div>
     );
   }
@@ -336,9 +342,17 @@ function Lobby({
       {lobby.kind === "ready" && lobby.endedHere === "revoked" ? (
         <p className="mt-3 rounded-md bg-ivory-200 px-3 py-2 text-xs text-ink-600">The organizer ended your previous session. You can join again.</p>
       ) : null}
-      <JoinForm ticketId={ticketId} label={here || joinedLabel ? "Rejoin event" : phase === "live" ? "Join live event" : "Join event"} />
+      <JoinForm
+        ticketId={ticketId}
+        newTab={!room}
+        label={here && room ? "Enter the room" : here || joinedLabel ? "Rejoin event" : phase === "live" ? "Join live event" : "Join event"}
+      />
       <p className="mt-3 text-xs leading-relaxed text-ink-500">
-        {joinedLabel ? `You first joined ${joinedLabel}. You can rejoin until the event ends.` : `Starts ${startTime}. Opens in a new tab.`}
+        {joinedLabel
+          ? `You first joined ${joinedLabel}. You can rejoin until the event ends.`
+          : room
+            ? `Starts ${startTime}. The event room opens right here, on this device only.`
+            : `Starts ${startTime}. Opens in a new tab.`}
       </p>
     </div>
   );

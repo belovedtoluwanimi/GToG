@@ -23,6 +23,7 @@ import { activateOrganizer } from "../services/users";
 import { previewAccountName, setupPayoutAccount } from "../services/payouts";
 import { checkInTicket, undoCheckIn, type CheckInResult } from "../services/tickets";
 import { endAccessSession, setTicketAccess } from "../services/access";
+import { closeRoom, kickTicket, removeFromRoom, reopenRoom, setSpeaker } from "../services/rooms";
 import { rateLimit } from "../rate-limit";
 import { rethrowIfNavigation, toFormState } from "./handle";
 import type { FormState } from "./state";
@@ -46,6 +47,8 @@ function eventFields(fd: FormData) {
     address: s("address"),
     city: s("city"),
     country: s("country"),
+    onlineVenue: s("onlineVenue") || undefined,
+    roomStyle: s("roomStyle") || undefined,
     onlineUrl: s("onlineUrl"),
     startsAt: s("startsAt"),
     endsAt: s("endsAt"),
@@ -192,10 +195,12 @@ const attendeesPath = (fd: FormData) => `/organizer/events/${String(fd.get("even
 export async function endAccessSessionAction(fd: FormData) {
   await eventCommand(
     fd,
-    async (userId, eventId) =>
-      (await endAccessSession(getDb(), userId, eventId, String(fd.get("ticketId") ?? "")))
-        ? "Session ended. They can join again from their ticket."
-        : "That attendee has no active session.",
+    async (userId, eventId) => {
+      const ticketId = String(fd.get("ticketId") ?? "");
+      if (!(await endAccessSession(getDb(), userId, eventId, ticketId))) return "That ticket isn't locked to a device.";
+      await kickTicket(eventId, ticketId);
+      return "Device reset. They can now join from any one device.";
+    },
     attendeesPath(fd),
   );
 }
@@ -204,7 +209,9 @@ export async function revokeTicketAccessAction(fd: FormData) {
   await eventCommand(
     fd,
     async (userId, eventId) => {
-      await setTicketAccess(getDb(), userId, eventId, String(fd.get("ticketId") ?? ""), true);
+      const ticketId = String(fd.get("ticketId") ?? "");
+      await setTicketAccess(getDb(), userId, eventId, ticketId, true);
+      await kickTicket(eventId, ticketId);
       return "Access revoked. The ticket is void and can't be used to join.";
     },
     attendeesPath(fd),
@@ -285,4 +292,51 @@ export async function undoCheckInAction(eventId: string, code: string): Promise<
   } catch {
     return false;
   }
+}
+
+// Grove room host controls, called from the room itself. Each service re-checks event ownership.
+
+export type RoomActionResult = { ok: true } | { ok: false; error: string };
+
+/** Participant identities in a room are "ticket:<uuid>" for attendees. */
+function ticketFromIdentity(identity: string) {
+  const m = /^ticket:([0-9a-f-]{36})$/i.exec(String(identity));
+  return m ? m[1] : null;
+}
+
+async function roomCommand(eventId: string, run: (userId: string) => Promise<void>): Promise<RoomActionResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Your session has ended. Sign in again." };
+  try {
+    if (!(await rateLimit(`room:${user.id}`, 120, 60))) return { ok: false, error: "Too many actions. Wait a moment." };
+    await run(user.id);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: toFormState(err).error ?? "That didn't work. Try again." };
+  }
+}
+
+export async function roomSetSpeakerAction(eventId: string, identity: string, speaking: boolean): Promise<RoomActionResult> {
+  const ticketId = ticketFromIdentity(identity);
+  if (!ticketId) return { ok: false, error: "Only attendees can be invited to speak." };
+  return roomCommand(eventId, (userId) => setSpeaker(getDb(), userId, String(eventId), ticketId, Boolean(speaking)));
+}
+
+export async function roomRemoveAction(eventId: string, identity: string, revoke: boolean): Promise<RoomActionResult> {
+  const ticketId = ticketFromIdentity(identity);
+  if (!ticketId) return { ok: false, error: "Only attendees can be removed." };
+  return roomCommand(eventId, (userId) => removeFromRoom(getDb(), userId, String(eventId), ticketId, Boolean(revoke)));
+}
+
+export async function roomCloseAction(eventId: string): Promise<RoomActionResult> {
+  const res = await roomCommand(eventId, (userId) => closeRoom(getDb(), userId, String(eventId)));
+  if (res.ok) refresh(String(eventId));
+  return res;
+}
+
+export async function reopenRoomAction(fd: FormData) {
+  await eventCommand(fd, async (userId, eventId) => {
+    await reopenRoom(getDb(), userId, eventId);
+    return "Room reopened. Ticket holders can enter again.";
+  });
 }

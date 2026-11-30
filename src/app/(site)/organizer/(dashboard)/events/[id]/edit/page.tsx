@@ -9,6 +9,7 @@ import { updateEventAction } from "@/lib/actions/organizer";
 import { utcToZonedLocal } from "@/lib/dates";
 import { EventHeader } from "@/components/organizer/EventHeader";
 import { EventForm } from "@/components/organizer/EventForm";
+import { roomsEnabled } from "@/lib/config";
 import { TicketTypesEditor } from "@/components/organizer/TicketTypesEditor";
 
 export const metadata: Metadata = { title: "Edit event", robots: { index: false } };
@@ -60,6 +61,7 @@ export default async function EditEventPage({ params }: PageProps<"/organizer/ev
             action={updateEventAction.bind(null, event.id)}
             submitLabel="Save changes"
             currencyLocked={n > 0}
+            roomsAvailable={roomsEnabled() || (event.format === "online" && event.onlineVenue === "room")}
             defaults={{
               title: event.title,
               summary: event.summary,
@@ -70,6 +72,8 @@ export default async function EditEventPage({ params }: PageProps<"/organizer/ev
               address: event.address ?? "",
               city: event.city ?? "",
               country: event.country ?? "",
+              onlineVenue: event.onlineVenue,
+              roomStyle: event.roomStyle,
               onlineUrl: event.onlineUrl ?? "",
               startsAt: utcToZonedLocal(event.startsAt, event.timezone),
               endsAt: utcToZonedLocal(event.endsAt, event.timezone),

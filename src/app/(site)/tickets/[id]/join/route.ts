@@ -4,6 +4,7 @@ import { getAuthSessionId, getCurrentUser } from "@/lib/auth/session";
 import { joinEvent, type JoinResult } from "@/lib/services/access";
 import { rateLimit } from "@/lib/rate-limit";
 import { deviceLabel } from "@/lib/device";
+import { ensureDeviceKey } from "@/lib/auth/device";
 import { isSameOrigin } from "@/lib/http";
 import { flash } from "@/lib/flash";
 
@@ -18,7 +19,7 @@ const MESSAGES: Record<Exclude<JoinResult, { ok: true }>["reason"], string> = {
   not_open: "Event access hasn't opened yet. Come back closer to the start.",
   no_link: "The organizer hasn't shared the joining link yet. We'll email you when they do.",
   signed_out: "Your session has ended. Sign in again to join.",
-  active_elsewhere: "Your event session is already active on another device.",
+  active_elsewhere: "This ticket is already in use on another device. Each ticket works on one device only.",
 };
 
 function back(req: NextRequest, path: string) {
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/tickets/[id]/joi
 
 /**
  * "Join event" in the lobby. Everything is checked server-side in joinEvent: the signed-in owner, a
- * valid paid ticket, the access window, and the one-device session policy. Only then is the
+ * valid paid ticket, the access window, and the one-device lock. Only then is the
  * joining link released, as a redirect that is never cached and sends no referrer.
  */
 export async function POST(req: NextRequest, ctx: RouteContext<"/tickets/[id]/join">) {
@@ -50,20 +51,21 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/tickets/[id]/jo
     return back(req, lobby);
   }
 
-  const form = await req.formData().catch(() => null);
   const result = await joinEvent(getDb(), {
     userId: user.id,
     authSessionId: await getAuthSessionId(),
+    deviceKey: await ensureDeviceKey(),
     ticketId: id,
-    takeover: form?.get("takeover") === "1",
     device: deviceLabel(req.headers.get("user-agent")),
   });
-  if (result.ok) {
+  if (result.ok && result.venue === "room") return back(req, `${lobby}/room`);
+  if (result.ok && result.url) {
     const res = NextResponse.redirect(result.url, 303);
     res.headers.set("Cache-Control", "no-store");
     res.headers.set("Referrer-Policy", "no-referrer");
     return res;
   }
+  if (result.ok) return back(req, lobby);
   if (result.reason === "signed_out") return back(req, `/login?next=${encodeURIComponent(lobby)}&reason=expired`);
   await flash(MESSAGES[result.reason], "error");
   return back(req, lobby);

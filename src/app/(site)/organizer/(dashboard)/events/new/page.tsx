@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { EventForm } from "@/components/organizer/EventForm";
+import { roomsEnabled } from "@/lib/config";
 import { createEventAction } from "@/lib/actions/organizer";
 
 export const metadata: Metadata = { title: "New event", robots: { index: false } };
@@ -18,6 +19,7 @@ export default function NewEventPage() {
         <EventForm
           action={createEventAction}
           submitLabel="Save draft & add tickets"
+          roomsAvailable={roomsEnabled()}
           defaults={{
             title: "",
             summary: "",
@@ -28,6 +30,8 @@ export default function NewEventPage() {
             address: "",
             city: "",
             country: "Nigeria",
+            onlineVenue: roomsEnabled() ? "room" : "link",
+            roomStyle: "webinar",
             onlineUrl: "",
             startsAt: "",
             endsAt: "",

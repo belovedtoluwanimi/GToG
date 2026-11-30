@@ -7,7 +7,7 @@ import { NotFoundError, UserError } from "../errors";
 import { uniqueSlug } from "../slug";
 import { toMinor } from "../money";
 import { eventInputSchema, fieldErrors, ticketTypeInputSchema } from "../validation";
-import { paymentsEnabled } from "../config";
+import { paymentsEnabled, roomsEnabled } from "../config";
 import { getPayoutAccount } from "./users";
 
 // ---------------------------------------------------------------------------
@@ -171,6 +171,8 @@ function parseEventInput(raw: unknown) {
   if (!startsAt) throw new UserError("Check the start time.", { startsAt: "Choose a valid start" });
   if (!endsAt) throw new UserError("Check the end time.", { endsAt: "Choose a valid end" });
   if (endsAt <= startsAt) throw new UserError("The event must end after it starts.", { endsAt: "Must be after the start" });
+  const online = v.format === "online";
+  const venue = v.onlineVenue;
   return {
     title: v.title,
     summary: v.summary,
@@ -181,7 +183,9 @@ function parseEventInput(raw: unknown) {
     address: v.format === "in_person" ? (v.address ?? null) : null,
     city: v.format === "in_person" ? (v.city ?? null) : null,
     country: v.format === "in_person" ? (v.country ?? null) : null,
-    onlineUrl: v.format === "online" ? (v.onlineUrl ?? null) : null,
+    onlineVenue: venue,
+    roomStyle: v.roomStyle,
+    onlineUrl: online && venue === "link" ? (v.onlineUrl ?? null) : null,
     startsAt,
     endsAt,
     timezone: v.timezone,
@@ -200,8 +204,16 @@ async function assertImageOwnership(db: DbOrTx, userId: string, imageId: string 
   if (!img) throw new UserError("That image could not be found. Upload it again.", { coverImageId: "Upload the image again" });
 }
 
+/** A Grove room can only be chosen (and kept) on a deployment where rooms are configured. */
+function assertVenueAvailable(values: { format: string; onlineVenue: string }) {
+  if (values.format === "online" && values.onlineVenue === "room" && !roomsEnabled()) {
+    throw new UserError("Grove rooms aren't available on this deployment yet. Use an external link.", { onlineVenue: "Not available yet" });
+  }
+}
+
 export async function createEvent(db: DbOrTx, userId: string, raw: unknown) {
   const values = parseEventInput(raw);
+  assertVenueAvailable(values);
   if (values.startsAt.getTime() < Date.now() - 60_000) {
     throw new UserError("The start time is in the past.", { startsAt: "Choose a future date" });
   }
@@ -226,7 +238,10 @@ export async function updateEvent(db: Database, userId: string, eventId: string,
   const values = parseEventInput(raw);
   return db.transaction(async (tx) => {
     const existing = await getOwnedEvent(tx, userId, eventId);
-    if (existing.status === "published" && values.format === "online" && !values.onlineUrl) {
+    if (!(existing.format === "online" && existing.onlineVenue === "room" && values.format === "online" && values.onlineVenue === "room")) {
+      assertVenueAvailable(values);
+    }
+    if (existing.status === "published" && values.format === "online" && values.onlineVenue === "link" && !values.onlineUrl) {
       throw new UserError(JOIN_LINK_REQUIRED, { onlineUrl: "Required while the event is published" });
     }
     await assertImageOwnership(tx, userId, values.coverImageId);
@@ -244,7 +259,7 @@ export async function updateEvent(db: Database, userId: string, eventId: string,
       .set({ ...values, updatedAt: new Date() })
       .where(and(eq(events.id, eventId), eq(events.organizerId, userId)))
       .returning();
-    const previousLink = existing.format === "online" ? existing.onlineUrl : null;
+    const previousLink = existing.format === "online" && existing.onlineVenue === "link" ? existing.onlineUrl : null;
     const joinLinkChange: JoinLinkChange =
       values.format === "online" && values.onlineUrl && values.onlineUrl !== previousLink ? (previousLink ? "changed" : "added") : null;
     return { event, joinLinkChange };
@@ -254,7 +269,10 @@ export async function updateEvent(db: Database, userId: string, eventId: string,
 export async function publishEvent(db: DbOrTx, userId: string, eventId: string) {
   const event = await getOwnedEvent(db, userId, eventId);
   if (event.endsAt <= new Date()) throw new UserError("This event has already ended.");
-  if (event.format === "online" && !event.onlineUrl) throw new UserError(JOIN_LINK_REQUIRED);
+  if (event.format === "online" && event.onlineVenue === "link" && !event.onlineUrl) throw new UserError(JOIN_LINK_REQUIRED);
+  if (event.format === "online" && event.onlineVenue === "room" && !roomsEnabled()) {
+    throw new UserError("Grove rooms aren't available on this deployment yet. Switch the event to an external link.");
+  }
   const types = await db.select().from(ticketTypes).where(eq(ticketTypes.eventId, eventId));
   const visible = types.filter((t) => !t.hidden);
   if (visible.length === 0) throw new UserError("Add at least one visible ticket type before publishing.");

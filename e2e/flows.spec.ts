@@ -173,6 +173,7 @@ test("online event: link required to publish, attendee joins from their ticket",
   await page.getByLabel("Starts").fill(localInput(5, 14));
   await page.getByLabel("Ends").fill(localInput(5, 16));
   await page.getByRole("radiogroup", { name: "Event format" }).getByText("Online", { exact: true }).click();
+  await page.getByRole("radiogroup", { name: "Where it happens" }).getByText("External link").click();
   await page.getByRole("button", { name: "Save draft & add tickets" }).click();
   await expect(page).toHaveURL(/\/organizer\/events\/[0-9a-f-]+\/edit/);
   const eventId = page.url().match(/events\/([0-9a-f-]+)/)![1];
@@ -249,7 +250,7 @@ test("online event: link required to publish, attendee joins from their ticket",
   await g.reload();
   await expect(g.getByText("You're in.")).toBeVisible();
 
-  // Same account on a second device: asked first, can take over, and the first device is told.
+  // Same account on a second device: refused, with no way to take over. The first device keeps the ticket.
   const phone = await browser.newContext();
   const p2 = await phone.newPage();
   await p2.goto(`/login?next=${encodeURIComponent(ticketUrl)}`);
@@ -257,13 +258,14 @@ test("online event: link required to publish, attendee joins from their ticket",
   await p2.getByLabel("Email").fill(`online-guest-${id}@example.com`);
   await p2.getByLabel("Password", { exact: true }).fill("grove-test-123");
   await p2.getByRole("button", { name: "Sign in" }).click();
-  await expect(p2.getByText("Already active on another device")).toBeVisible();
+  await expect(p2.getByText("Ticket in use on another device")).toBeVisible();
+  await expect(p2.getByRole("button", { name: /join|continue/i })).toHaveCount(0);
   const blocked = await p2.request.post(joinUrl, { maxRedirects: 0 });
   expect(blocked.headers()["location"]).toMatch(backToLobby);
   const takeover = await p2.request.post(joinUrl, { maxRedirects: 0, form: { takeover: "1" } });
-  expect(takeover.headers()["location"]).toBe(link);
+  expect(takeover.headers()["location"]).toMatch(backToLobby);
   await g.reload();
-  await expect(g.getByText("You continued on another device")).toBeVisible();
+  await expect(g.getByText("You're in.")).toBeVisible();
 
   // A forwarded link gives another account nothing, through the page or the APIs.
   const other = await browser.newContext();
@@ -289,7 +291,7 @@ test("online event: link required to publish, attendee joins from their ticket",
   // The organizer sees sessions and alerts, and can revoke access.
   await page.goto(`/organizer/events/${eventId}/attendees`);
   await expect(page.getByText("Active sessions")).toBeVisible();
-  await expect(page.getByText("Tried to join from a second device").first()).toBeVisible();
+  await expect(page.getByText("Blocked: tried to join from a second device").first()).toBeVisible();
   await expect(page.getByText("Another account tried to use this ticket").first()).toBeVisible();
   await page.getByRole("button", { name: "Revoke" }).click();
   await page.getByRole("button", { name: "Revoke access" }).click();
@@ -298,6 +300,102 @@ test("online event: link required to publish, attendee joins from their ticket",
   await p2.reload();
   await expect(p2.getByText("Ticket void")).toBeVisible();
   expect((await p2.request.post(joinUrl, { maxRedirects: 0 })).headers()["location"]).toMatch(backToLobby);
+
+  await phone.close();
+  await guest.close();
+  await other.close();
+  expect(errors, errors.join("\n")).toEqual([]);
+});
+
+test("Grove room: only the ticket's one device gets a room pass", async ({ page, browser }) => {
+  // Needs LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET on the app (any values: nothing here connects to LiveKit).
+  const errors = collectErrors(page);
+  const id = stamp();
+  const title = `E2E Room ${id}`;
+
+  await signup(page, "Room Host", `room-host-${id}@example.com`, "/organizer/onboarding");
+  await page.getByLabel("Organizer name").fill(`Room Collective ${id}`);
+  await page.getByRole("button", { name: "Turn on organizer tools" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+
+  await page.goto("/organizer/events/new");
+  await page.getByLabel("Event title").fill(title);
+  await page.getByLabel("Category").selectOption("Tech");
+  await page.getByLabel("Starts").fill(localInput(5, 14));
+  await page.getByLabel("Ends").fill(localInput(5, 16));
+  await page.getByRole("radiogroup", { name: "Event format" }).getByText("Online", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: /Grove room/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /Webinar/ })).toBeChecked();
+  await expect(page.getByLabel("Joining link")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save draft & add tickets" }).click();
+  await expect(page).toHaveURL(/\/organizer\/events\/[0-9a-f-]+\/edit/);
+  const eventId = page.url().match(/events\/([0-9a-f-]+)/)![1];
+  await page.getByLabel("Ticket name").fill("Free seat");
+  await page.getByLabel(/^Price/).fill("0");
+  await page.getByLabel("Quantity available").fill("10");
+  await page.getByRole("button", { name: "Add ticket" }).click();
+  await expect(page.getByText(/0 sold of 10/)).toBeVisible();
+
+  // No link needed to publish a room event; the host can open the room straight away.
+  await page.goto(`/organizer/events/${eventId}`);
+  await expect(page.getByText("Grove rooms are available on this deployment")).toBeVisible();
+  await page.getByRole("button", { name: "Publish event" }).click();
+  await expect(page.getByText("On sale").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Grove room · Webinar" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open host room" })).toBeVisible();
+  const hostPass = await page.request.post(`/api/organizer/events/${eventId}/room-pass`);
+  expect(hostPass.status()).toBe(200);
+  expect((await hostPass.json()).pass.role).toBe("host");
+
+  // Into the live window.
+  const lagos = (offsetMs: number) => new Date(Date.now() + offsetMs + 3600_000).toISOString().slice(0, 16);
+  await page.goto(`/organizer/events/${eventId}/edit`);
+  await page.getByLabel("Starts").fill(lagos(-30 * 60_000));
+  await page.getByLabel("Ends").fill(lagos(3 * 3600_000));
+  await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/organizer/events/${eventId}/edit`)),
+    page.getByRole("button", { name: "Save changes" }).click(),
+  ]);
+
+  const guest = await browser.newContext();
+  const g = await guest.newPage();
+  await signup(g, "Room Guest", `room-guest-${id}@example.com`, "/events?q=" + encodeURIComponent(id));
+  await g.getByRole("link", { name: title }).click();
+  await g.getByRole("button", { name: "Get free tickets" }).click();
+  await expect(g.getByRole("heading", { name: "You're in." })).toBeVisible();
+  await g.getByRole("link", { name: /Open ticket/ }).first().click();
+  await expect(g.getByText("Grove room")).toBeVisible();
+  const ticketUrl = new URL(g.url()).pathname;
+  const passUrl = `/api/tickets${ticketUrl.slice("/tickets".length)}/room-pass`;
+
+  // No pass before pressing Join; Join opens the room in this tab.
+  expect((await g.request.post(passUrl)).status()).toBe(409);
+  await g.getByRole("button", { name: "Join live event" }).click();
+  await expect(g).toHaveURL(new RegExp(`${ticketUrl}/room$`));
+  await expect(g.getByText(/Opening the room|Couldn't connect|disconnected/)).toBeVisible();
+  const pass = await g.request.post(passUrl);
+  expect(pass.status()).toBe(200);
+  expect((await pass.json()).pass).toMatchObject({ role: "attendee", style: "webinar" });
+
+  // Same account, second device: no pass and no room.
+  const phone = await browser.newContext();
+  const p2 = await phone.newPage();
+  await p2.goto(`/login?next=${encodeURIComponent(ticketUrl)}`);
+  await p2.getByLabel("Email").fill(`room-guest-${id}@example.com`);
+  await p2.getByLabel("Password", { exact: true }).fill("grove-test-123");
+  await p2.getByRole("button", { name: "Sign in" }).click();
+  await expect(p2.getByText("Ticket in use on another device")).toBeVisible();
+  expect((await p2.request.post(passUrl)).status()).toBe(409);
+  const blockedRoom = await p2.request.get(`${ticketUrl}/room`, { maxRedirects: 0 });
+  expect(blockedRoom.headers()["location"]).toMatch(new RegExp(`${ticketUrl}$`));
+
+  // Another account: nothing.
+  const other = await browser.newContext();
+  const o = await other.newPage();
+  await signup(o, "Not Invited", `room-stranger-${id}@example.com`);
+  await expect(o).not.toHaveURL(/\/signup/);
+  expect((await o.request.post(passUrl)).status()).toBe(403);
+  expect((await o.request.post(`/api/organizer/events/${eventId}/room-pass`)).status()).toBe(401);
 
   await phone.close();
   await guest.close();

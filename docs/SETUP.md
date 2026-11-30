@@ -13,6 +13,7 @@ and into `.env.local` for local development. Redeploy after changing variables.
 | `SUPPORT_EMAIL` | Contact on /privacy and /terms | 4 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | 5 |
 | `RESEND_API_KEY`, `EMAIL_FROM` — or `SMTP_USER`, `SMTP_PASS` | For emails | 6 |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | For Grove rooms (built-in video) | 7 |
 
 ---
 
@@ -113,6 +114,21 @@ or 2-Step Verification being turned off (which deletes App Passwords).
 Either option enables email confirmation, password reset and ticket confirmation emails. Without one, the site says reset emails are
 unavailable instead of pretending to send them.
 
+## 7. Grove rooms (built-in video for online events)
+
+Grove rooms run on **LiveKit Cloud**, which carries the video. Grove Ticket decides who gets in.
+
+1. Sign up at <https://cloud.livekit.io> and create a project (e.g. `grove-ticket`).
+2. **Settings → API keys → Create key**. Copy the three values it shows:
+   - the project URL, starting with `wss://` → `LIVEKIT_URL`
+   - the API key → `LIVEKIT_API_KEY`
+   - the API secret → `LIVEKIT_API_SECRET` (shown once; keep it secret like a password)
+3. Set all three in Vercel and redeploy.
+
+Until all three are set, organizers only see the **External link** option, and existing room events can't be published.
+LiveKit bills by usage (participant minutes) once you go past its free plan; check **Billing** in the LiveKit dashboard
+and set a usage alert. Webinar-style rooms cost less than meeting-style rooms, because attendees only receive video.
+
 ---
 
 ## After deploying, check
@@ -124,3 +140,5 @@ unavailable instead of pretending to send them.
 - [ ] Buy with the Paystack test card; ticket appears; the organizer dashboard shows payout and commission
 - [ ] `/admin` shows the commission for an `ADMIN_EMAILS` user and a 404 for everyone else
 - [ ] Scanner admits the ticket once, then says "Already used"
+- [ ] Online event with a Grove room: **Open host room** shows your camera; from an hour before the start, a ticket holder's
+      **Join event** opens the room on their device, and a second device signed in to the same account is refused

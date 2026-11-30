@@ -63,7 +63,7 @@ E2E_MOCK_PAYSTACK=http://localhost:4010 E2E_BASE_URL=http://localhost:3100 npx p
 
 ## How online event access works
 
-A forwarded ticket or join link doesn't let anyone else in: the joining link is only released, at join time, to the ticket owner's signed-in session, inside the event's access window, one device at a time. See [docs/ONLINE_ACCESS.md](docs/ONLINE_ACCESS.md) for the model, the session policy, and what it can't prevent.
+Online events happen in a **Grove room** (built-in video on LiveKit: only the ticket's one device can enter, and there's no link to pass on) or at an **external link** (Zoom, Meet…), which is only released, at join time, to the ticket owner's signed-in session on the one device the ticket is locked to, inside the event's access window. See [docs/ONLINE_ACCESS.md](docs/ONLINE_ACCESS.md) for the model, the session policy, and what it can't prevent.
 
 ## Brand
 

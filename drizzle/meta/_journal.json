@@ -29,6 +29,20 @@
       "when": 1795959468461,
       "tag": "0003_online_access_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796033221901,
+      "tag": "0004_online_access_device_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796034371140,
+      "tag": "0005_grove_rooms",
+      "breakpoints": true
     }
   ]
 }

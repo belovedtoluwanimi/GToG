@@ -24,6 +24,10 @@ const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" 
 
 export const eventStatus = pgEnum("event_status", ["draft", "published"]);
 export const eventFormat = pgEnum("event_format", ["in_person", "online"]);
+/** Where an online event happens: Grove Ticket's own video room, or an organizer-supplied external link. */
+export const onlineVenue = pgEnum("online_venue", ["room", "link"]);
+/** Grove room: hosts present and attendees watch (webinar), or everyone can talk (meeting). */
+export const roomStyle = pgEnum("room_style", ["webinar", "meeting"]);
 export const orderStatus = pgEnum("order_status", [
   "pending", // inventory reserved, awaiting payment
   "paid", // payment verified (or free), tickets issued
@@ -139,7 +143,12 @@ export const events = pgTable(
     address: text("address"),
     city: text("city"),
     country: text("country"),
-    /** Only revealed to ticket holders and the organizer. */
+    /** Online events only. Existing events keep "link"; new ones default to "room" when rooms are configured. */
+    onlineVenue: onlineVenue("online_venue").notNull().default("link"),
+    roomStyle: roomStyle("room_style").notNull().default("webinar"),
+    /** Set when the organizer ends the Grove room for everyone; attendees can't re-enter until it's reopened. */
+    roomClosedAt: ts("room_closed_at"),
+    /** External venue only. Only revealed to ticket holders and the organizer. */
     onlineUrl: text("online_url"),
     startsAt: ts("starts_at").notNull(),
     endsAt: ts("ends_at").notNull(),
@@ -294,6 +303,8 @@ export const eventAccessSessions = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     /** The sign-in session (its SHA-256 id) holding this access. Nulled when that session signs out or expires. */
     authSessionId: text("auth_session_id").references(() => sessions.id, { onDelete: "set null" }),
+    /** SHA-256 of the device cookie (lib/auth/device.ts): the one device this ticket is locked to. Null on sessions from before device locking. */
+    deviceKey: text("device_key"),
     /** Coarse label such as "Chrome on macOS" so holders and organizers can tell devices apart. Never the raw user agent or IP. */
     device: text("device"),
     createdAt: ts("created_at").notNull().defaultNow(),
@@ -301,7 +312,7 @@ export const eventAccessSessions = pgTable(
     /** The event's end: access never outlives the event. */
     expiresAt: ts("expires_at").notNull(),
     endedAt: ts("ended_at"),
-    /** replaced | revoked | ticket_void | expired | signed_out */
+    /** revoked | ticket_void | expired (older rows: replaced | signed_out) */
     endReason: text("end_reason"),
   },
   (t) => [

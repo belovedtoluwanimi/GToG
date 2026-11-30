@@ -1,0 +1,1 @@
+ALTER TABLE "event_access_sessions" ADD COLUMN "device_key" text;
